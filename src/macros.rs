@@ -186,6 +186,30 @@ macro_rules! choices {
 #[macro_export]
 macro_rules! dereference {
     (@itemize $($one:item)*) => ($($one)*);
+    (@immutable $name:ident::$field:tt => $target:ty) => (dereference! {
+        @itemize
+
+        impl std::ops::Deref for $name {
+            type Target = $target;
+
+            #[inline]
+            fn deref(&self) -> &Self::Target {
+                &self.$field
+            }
+        }
+    });
+    (@immutable $name:ident<$life:tt>::$field:tt => $target:ty) => (dereference! {
+        @itemize
+
+        impl<$life> std::ops::Deref for $name<$life> {
+            type Target = $target;
+
+            #[inline]
+            fn deref(&self) -> &Self::Target {
+                &self.$field
+            }
+        }
+    });
     ($name:ident::$field:tt => $target:ty) => (dereference! {
         @itemize
 
