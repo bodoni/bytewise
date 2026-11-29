@@ -601,6 +601,8 @@ macro_rules! table {
 
 #[cfg(test)]
 mod tests {
+    #![allow(dead_code)]
+
     table! {
         pub Read {
             major_version (u16) = { 1 },
