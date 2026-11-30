@@ -12,6 +12,13 @@ pub trait Read: Sized {
 pub trait Write {
     /// Write the value.
     fn write<T: crate::tape::Write>(&self, _: &mut T) -> Result<()>;
+
+    /// Write the value into a vector.
+    fn to_bytes(&self) -> Result<Vec<u8>> {
+        let mut cursor = std::io::Cursor::new(vec![]);
+        self.write(&mut cursor)?;
+        Ok(cursor.into_inner())
+    }
 }
 
 macro_rules! read {
@@ -111,5 +118,18 @@ impl<U: Write> Write for [U] {
             tape.give(value)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Write;
+
+    macro_rules! ok(($result:expr) => ($result.unwrap()));
+
+    #[test]
+    fn to_bytes() {
+        assert_eq!(ok!(0x0102u16.to_bytes()), [1, 2]);
+        assert_eq!(ok!([0x0102u16, 0x0304].to_bytes()), [1, 2, 3, 4]);
     }
 }
