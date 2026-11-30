@@ -2,7 +2,7 @@
 #[macro_export]
 macro_rules! choices {
     ($(#[$attribute:meta])* pub $name:ident($type:ty) {
-        $($value:expr => $variant:ident,)*
+        $($value:literal => $variant:ident,)*
         _ => $other:ident,
     }) => (
         $(#[$attribute])*
