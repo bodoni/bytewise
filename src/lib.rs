@@ -9,7 +9,7 @@ pub mod walue;
 
 mod number;
 
-pub use number::{q16, q32};
+pub use number::{q16, q32, u24};
 
 /// An error.
 pub type Error = std::io::Error;
