@@ -324,9 +324,9 @@ macro_rules! flags {
                         concat!(
                             "found a malformed field of type ",
                             module_path!(), "::", stringify!($name),
-                            " with value {:?}",
+                            " with value {:#b}",
                         ),
-                        value,
+                        value.0,
                     );
                 }
                 Ok(value)
