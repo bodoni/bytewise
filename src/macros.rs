@@ -77,7 +77,7 @@ macro_rules! choices {
                     value => $crate::raise!(
                         concat!(
                             "found a malformed field of type ",
-                            stringify!($name),
+                            module_path!(), "::", stringify!($name),
                             " with value {:?}",
                         ),
                         value,
@@ -93,7 +93,7 @@ macro_rules! choices {
                     value => $crate::raise!(
                         concat!(
                             "found a malformed field of type ",
-                            stringify!($name),
+                            module_path!(), "::", stringify!($name),
                             " with value {:?}",
                         ),
                         value,
@@ -146,7 +146,7 @@ macro_rules! choices {
                     value => $crate::raise!(
                         concat!(
                             "found a malformed field of type ",
-                            stringify!($name),
+                            module_path!(), "::", stringify!($name),
                             " with value {:?}",
                         ),
                         value,
@@ -162,7 +162,7 @@ macro_rules! choices {
                     value => $crate::raise!(
                         concat!(
                             "found a malformed field of type ",
-                            stringify!($name),
+                            module_path!(), "::", stringify!($name),
                             " with value {:?}",
                         ),
                         value,
@@ -323,7 +323,7 @@ macro_rules! flags {
                     $crate::raise!(
                         concat!(
                             "found a malformed field of type ",
-                            stringify!($name),
+                            module_path!(), "::", stringify!($name),
                             " with value {:?}",
                         ),
                         value,
@@ -549,7 +549,7 @@ macro_rules! table {
             $crate::raise!(
                 concat!(
                     "found a malformed field ",
-                    stringify!($name), "::", stringify!($field),
+                    module_path!(), "::", stringify!($name), "::", stringify!($field),
                     " with value {:?} unequal to {:?}",
                 ),
                 value,
