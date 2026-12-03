@@ -6,7 +6,6 @@ license = "Apache-2.0 OR MIT"
 authors = ["Ivan Ukhov <ivan.ukhov@gmail.com>"]
 description = "The package provides a foundation for building and parsing fonts."
 documentation = "https://docs.rs/typeface"
-homepage = "https://github.com/bodoni/typeface"
 repository = "https://github.com/bodoni/typeface"
 readme = "README.md"
 categories = ["parsing"]
