@@ -1,4 +1,4 @@
-//! Foundation for building and parsing fonts.
+//! Foundation for reading and writing binary data.
 
 #[macro_use]
 mod macros;

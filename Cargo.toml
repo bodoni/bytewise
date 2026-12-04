@@ -1,12 +1,12 @@
 [package]
-name = "typeface"
+name = "bytewise"
 version = "0.7.0"
 edition = "2024"
 license = "Apache-2.0 OR MIT"
 authors = ["Ivan Ukhov <ivan.ukhov@gmail.com>"]
-description = "The package provides a foundation for building and parsing fonts."
-documentation = "https://docs.rs/typeface"
-repository = "https://github.com/bodoni/typeface"
+description = "The package provides a foundation for reading and writing binary data."
+documentation = "https://docs.rs/bytewise"
+repository = "https://github.com/bodoni/bytewise"
 readme = "README.md"
-categories = ["parsing"]
-keywords = ["font", "typeface", "typography"]
+categories = ["encoding", "parsing"]
+keywords = ["binary", "parsing", "serialization"]
