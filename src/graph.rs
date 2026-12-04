@@ -4,7 +4,8 @@
 //! of the object holding the offset. Identical objects, including what they refer to, are written
 //! once.
 
-use std::collections::HashMap;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::Result;
@@ -150,27 +151,69 @@ impl Size {
             Self::Four => 4,
         }
     }
+
+    // Return the distance added when following an offset of the size, which is the reach of the
+    // narrower offsets, so that objects behind wider offsets are placed after those behind
+    // narrower ones whenever the latter fit.
+    #[inline]
+    fn penalty(&self) -> u64 {
+        match self {
+            Self::Two => 0,
+            Self::Three => 1 << 16,
+            Self::Four => 1 << 24,
+        }
+    }
 }
 
-// Return the indices of the objects reachable from the root in the order of placement. Since an
-// object can refer only to objects closed before it, placing them in the reverse order of
-// closing puts every object before the objects it refers to.
-fn order(objects: &[Object], root: Index) -> Vec<usize> {
-    let mut reachable = vec![false; objects.len()];
-    reachable[root.0] = true;
-    let mut queue = vec![root.0];
-    while let Some(index) = queue.pop() {
+// Return the distances of the objects from the root, which are the smallest sums of the sizes of
+// the objects and the penalties of the offsets along the paths from the root, with the maximum
+// for the objects that are not reachable.
+fn measure(objects: &[Object], root: Index) -> Vec<u64> {
+    let mut distances = vec![u64::MAX; objects.len()];
+    distances[root.0] = 0;
+    let mut queue = BinaryHeap::from([Reverse((0, root.0))]);
+    while let Some(Reverse((distance, index))) = queue.pop() {
+        if distance > distances[index] {
+            continue;
+        }
         for link in objects[index].links.iter() {
-            if !reachable[link.target.0] {
-                reachable[link.target.0] = true;
-                queue.push(link.target.0);
+            let target = link.target.0;
+            let distance = distance + objects[target].bytes.len() as u64 + link.size.penalty();
+            if distance < distances[target] {
+                distances[target] = distance;
+                queue.push(Reverse((distance, target)));
             }
         }
     }
-    (0..objects.len())
-        .rev()
-        .filter(|index| reachable[*index])
-        .collect()
+    distances
+}
+
+// Return the indices of the objects reachable from the root in the order of placement. An object
+// is placed once all the objects referring to it are, and among those that can be placed, the
+// one closest to the root is placed first, with ties broken by the order of closing.
+fn order(objects: &[Object], root: Index) -> Vec<usize> {
+    let distances = measure(objects, root);
+    let mut counts = vec![0; objects.len()];
+    for (index, object) in objects.iter().enumerate() {
+        if distances[index] < u64::MAX {
+            for link in object.links.iter() {
+                counts[link.target.0] += 1;
+            }
+        }
+    }
+    let mut order = Vec::with_capacity(objects.len());
+    let mut queue = BinaryHeap::from([Reverse((0, root.0))]);
+    while let Some(Reverse((_, index))) = queue.pop() {
+        order.push(index);
+        for link in objects[index].links.iter() {
+            let target = link.target.0;
+            counts[target] -= 1;
+            if counts[target] == 0 {
+                queue.push(Reverse((distances[target], target)));
+            }
+        }
+    }
+    order
 }
 
 #[cfg(test)]
@@ -178,6 +221,27 @@ mod tests {
     use super::{Graph, Size};
 
     macro_rules! ok(($result:expr) => ($result.unwrap()));
+
+    #[test]
+    fn distance() {
+        let mut graph = Graph::default();
+        graph.open();
+        ok!(graph.give(&1u8));
+        let child = ok!(graph.close());
+        graph.open();
+        ok!(graph.link(Size::Two, child));
+        let parent = ok!(graph.close());
+        graph.open();
+        ok!(graph.give(&[0xaau8; 100][..]));
+        let large = ok!(graph.close());
+        graph.open();
+        ok!(graph.link(Size::Two, large));
+        ok!(graph.link(Size::Two, parent));
+        let root = ok!(graph.close());
+        let bytes = ok!(graph.finish(root));
+        assert_eq!(&bytes[..8], [0, 7, 0, 4, 0, 2, 1, 0xaa]);
+        assert_eq!(bytes.len(), 107);
+    }
 
     #[test]
     fn errors() {
@@ -242,9 +306,6 @@ mod tests {
         let child = ok!(graph.close());
         graph.open();
         ok!(graph.give(&vec![0u8; 0xffff][..]));
-        let large = ok!(graph.close());
-        graph.open();
-        ok!(graph.link(Size::Two, large));
         ok!(graph.link(Size::Two, child));
         let root = ok!(graph.close());
         assert!(graph.finish(root).is_err());
@@ -263,6 +324,28 @@ mod tests {
         let bytes = ok!(graph.finish(root));
         assert_eq!(&bytes[..5], [0, 5, 0x01, 0x00, 0x04]);
         assert_eq!(bytes[0x10004], 1);
+    }
+
+    #[test]
+    fn parents() {
+        let mut graph = Graph::default();
+        graph.open();
+        ok!(graph.give(&1u8));
+        let child = ok!(graph.close());
+        graph.open();
+        ok!(graph.link(Size::Two, child));
+        ok!(graph.give(&[0xaau8; 100][..]));
+        let large = ok!(graph.close());
+        graph.open();
+        ok!(graph.link(Size::Two, child));
+        let small = ok!(graph.close());
+        graph.open();
+        ok!(graph.link(Size::Two, large));
+        ok!(graph.link(Size::Two, small));
+        let root = ok!(graph.close());
+        let bytes = ok!(graph.finish(root));
+        assert_eq!(&bytes[..8], [0, 6, 0, 4, 0, 104, 0, 102]);
+        assert_eq!(&bytes[107..], [0xaa, 1]);
     }
 
     #[test]
@@ -302,5 +385,22 @@ mod tests {
         ok!(graph.give(&0u16));
         let root = ok!(graph.close());
         assert_eq!(ok!(graph.finish(root)), [2, 0, 0]);
+    }
+    #[test]
+    fn width() {
+        let mut graph = Graph::default();
+        graph.open();
+        ok!(graph.give(&[0xaau8; 100][..]));
+        let large = ok!(graph.close());
+        graph.open();
+        ok!(graph.give(&1u8));
+        let small = ok!(graph.close());
+        graph.open();
+        ok!(graph.link(Size::Four, small));
+        ok!(graph.link(Size::Two, large));
+        let root = ok!(graph.close());
+        let bytes = ok!(graph.finish(root));
+        assert_eq!(&bytes[..7], [0, 0, 0, 106, 0, 6, 0xaa]);
+        assert_eq!(bytes[106], 1);
     }
 }
