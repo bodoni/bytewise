@@ -3,6 +3,7 @@
 #[macro_use]
 mod macros;
 
+pub mod graph;
 pub mod tape;
 pub mod value;
 pub mod walue;
