@@ -3,6 +3,9 @@ use std::collections::BinaryHeap;
 
 use super::{Index, Object, Size};
 
+#[cfg(test)]
+mod tests;
+
 // Return the indices of the objects reachable from the root in the order of placement. An object
 // is placed once all the objects referring to it are, and among those that can be placed, the
 // one closest to the root is placed first, with ties broken by the order of closing.
