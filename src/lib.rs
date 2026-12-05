@@ -4,6 +4,7 @@
 mod macros;
 
 pub mod graph;
+pub mod offset;
 pub mod tape;
 pub mod value;
 pub mod walue;
