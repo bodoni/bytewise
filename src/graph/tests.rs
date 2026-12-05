@@ -1,4 +1,6 @@
-use super::{Graph, Size};
+use std::io::Cursor;
+
+use super::{Graph, Read, Size};
 
 macro_rules! ok(($result:expr) => ($result.unwrap()));
 
@@ -83,6 +85,13 @@ fn overflow() {
     let bytes = ok!(graph.build(root));
     assert_eq!(&bytes[..5], [0, 5, 0x01, 0x00, 0x04]);
     assert_eq!(bytes[0x10004], 1);
+}
+
+#[test]
+fn read() {
+    let mut tape = Cursor::new(vec![1, 2, 3, 4, 5]);
+    assert_eq!(ok!(u16::read(&mut tape, 42)), 0x0102);
+    assert_eq!(ok!(<[u8; 3]>::read(&mut tape, 42)), [3, 4, 5]);
 }
 
 #[test]

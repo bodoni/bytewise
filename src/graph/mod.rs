@@ -39,6 +39,16 @@ pub enum Size {
     Four,
 }
 
+/// A type that can be read as part of an object.
+///
+/// The base is the position of the object, which the offsets of the value are relative to. Values
+/// held inline share the base of the object holding them, whereas values referred to via offsets
+/// are objects of their own.
+pub trait Read: Sized {
+    /// Read a value given the base.
+    fn read<T: crate::tape::Read>(tape: &mut T, base: u64) -> Result<Self>;
+}
+
 /// A type that can be written into a graph.
 pub trait Write {
     /// Write the value into the current object, together with the objects it refers to.
@@ -169,6 +179,13 @@ impl<T: Write> Write for Vec<T> {
 macro_rules! implement {
     ($($type:ty),* $(,)?) => {
         $(
+            impl Read for $type {
+                #[inline]
+                fn read<T: crate::tape::Read>(tape: &mut T, _: u64) -> Result<Self> {
+                    tape.take()
+                }
+            }
+
             impl Write for $type {
                 #[inline]
                 fn write(&self, graph: &mut Graph) -> Result<()> {

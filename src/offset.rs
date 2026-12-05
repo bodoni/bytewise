@@ -1,8 +1,8 @@
 //! Offsets.
 //!
-//! An offset holds the value it refers to. It is read given the position of the structure holding
-//! it, which the offset is relative to, and written into a graph, which places the value and
-//! computes the offset. A null offset corresponds to `None` when the offset is optional.
+//! An offset holds the value it refers to. It is read as part of an object, whose position the
+//! offset is relative to, and written into a graph, which places the value as an object of its own
+//! and computes the offset. A null offset corresponds to `None` when the offset is optional.
 
 use crate::Result;
 
@@ -18,6 +18,22 @@ macro_rules! implement {
             #[inline]
             fn from(value: T) -> Self {
                 Self(value)
+            }
+        }
+
+        impl<T: crate::value::Read> crate::graph::Read for $name<T> {
+            fn read<U: crate::tape::Read>(tape: &mut U, base: u64) -> Result<Self> {
+                match take::<$type, _, _>(tape, base)? {
+                    Some(value) => Ok(Self(value)),
+                    _ => raise!("found a null offset where a value is required"),
+                }
+            }
+        }
+
+        impl<T: crate::value::Read> crate::graph::Read for Option<$name<T>> {
+            #[inline]
+            fn read<U: crate::tape::Read>(tape: &mut U, base: u64) -> Result<Self> {
+                Ok(take::<$type, _, _>(tape, base)?.map($name))
             }
         }
 
@@ -39,26 +55,6 @@ macro_rules! implement {
                 }
             }
         }
-
-        impl<T: crate::value::Read> crate::walue::Read<'static> for $name<T> {
-            type Parameter = u64;
-
-            fn read<U: crate::tape::Read>(tape: &mut U, position: u64) -> Result<Self> {
-                match take::<$type, _, _>(tape, position)? {
-                    Some(value) => Ok(Self(value)),
-                    _ => raise!("found a null offset where a value is required"),
-                }
-            }
-        }
-
-        impl<T: crate::value::Read> crate::walue::Read<'static> for Option<$name<T>> {
-            type Parameter = u64;
-
-            #[inline]
-            fn read<U: crate::tape::Read>(tape: &mut U, position: u64) -> Result<Self> {
-                Ok(take::<$type, _, _>(tape, position)?.map($name))
-            }
-        }
     };
 }
 
@@ -77,9 +73,9 @@ implement! {
     pub Offset32(u32, Four)
 }
 
-// Read an offset and then the value it refers to relative to a position, leaving the tape right
-// after the offset. A null offset results in no value.
-fn take<O, T, U>(tape: &mut U, position: u64) -> Result<Option<T>>
+// Read an offset and then the value it refers to relative to a base, leaving the tape right after
+// the offset. A null offset results in no value.
+fn take<O, T, U>(tape: &mut U, base: u64) -> Result<Option<T>>
 where
     O: crate::value::Read + Into<u32>,
     T: crate::value::Read,
@@ -90,7 +86,7 @@ where
         return Ok(None);
     }
     tape.stay(|tape| {
-        tape.jump(position + offset as u64)?;
+        tape.jump(base + offset as u64)?;
         tape.take().map(Some)
     })
 }
@@ -100,8 +96,8 @@ mod tests {
     use std::io::Cursor;
 
     use super::{Offset16, Offset24, Offset32};
-    use crate::graph::Graph;
-    use crate::tape::Read;
+    use crate::graph::{Graph, Read as _};
+    use crate::tape::Read as _;
 
     macro_rules! ok(($result:expr) => ($result.unwrap()));
 
@@ -117,11 +113,11 @@ mod tests {
     fn null() {
         let mut tape = Cursor::new(vec![0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         ok!(tape.take::<u8>());
-        assert!(tape.take_given::<Offset16<u8>>(0).is_err());
+        assert!(Offset16::<u8>::read(&mut tape, 0).is_err());
         tape.set_position(1);
-        assert_eq!(ok!(tape.take_given::<Option<Offset16<u8>>>(0)), None);
-        assert_eq!(ok!(tape.take_given::<Option<Offset24<u8>>>(0)), None);
-        assert_eq!(ok!(tape.take_given::<Option<Offset32<u8>>>(0)), None);
+        assert_eq!(ok!(Option::<Offset16<u8>>::read(&mut tape, 0)), None);
+        assert_eq!(ok!(Option::<Offset24<u8>>::read(&mut tape, 0)), None);
+        assert_eq!(ok!(Option::<Offset32<u8>>::read(&mut tape, 0)), None);
         assert_eq!(tape.position(), 10);
     }
 
@@ -136,14 +132,14 @@ mod tests {
             1, 2, 3,
         ]);
         ok!(tape.take::<u8>());
-        assert_eq!(ok!(tape.take_given::<Offset16<u8>>(1)), Offset16(1));
-        assert_eq!(ok!(tape.take_given::<Offset24<u8>>(1)), Offset24(2));
+        assert_eq!(ok!(Offset16::<u8>::read(&mut tape, 1)), Offset16(1));
+        assert_eq!(ok!(Offset24::<u8>::read(&mut tape, 1)), Offset24(2));
         assert_eq!(
-            ok!(tape.take_given::<Option<Offset32<u8>>>(1)),
+            ok!(Option::<Offset32<u8>>::read(&mut tape, 1)),
             Some(Offset32(3)),
         );
         assert_eq!(tape.position(), 10);
-        assert!(tape.take_given::<Offset16<u8>>(1).is_err());
+        assert!(Offset16::<u8>::read(&mut tape, 1).is_err());
     }
 
     #[test]
@@ -161,13 +157,13 @@ mod tests {
         assert_eq!(bytes[10..12], bytes[12..14]);
         let mut tape = Cursor::new(bytes);
         ok!(tape.take::<u8>());
-        assert_eq!(ok!(tape.take_given::<Offset16<u16>>(0)), Offset16(2));
+        assert_eq!(ok!(Offset16::<u16>::read(&mut tape, 0)), Offset16(2));
         assert_eq!(
-            ok!(tape.take_given::<Option<Offset24<u8>>>(0)),
+            ok!(Option::<Offset24<u8>>::read(&mut tape, 0)),
             Some(Offset24(3)),
         );
-        assert_eq!(ok!(tape.take_given::<Option<Offset32<u8>>>(0)), None);
-        assert_eq!(ok!(tape.take_given::<Offset16<u8>>(0)), Offset16(4));
-        assert_eq!(ok!(tape.take_given::<Offset16<u8>>(0)), Offset16(4));
+        assert_eq!(ok!(Option::<Offset32<u8>>::read(&mut tape, 0)), None);
+        assert_eq!(ok!(Offset16::<u8>::read(&mut tape, 0)), Offset16(4));
+        assert_eq!(ok!(Offset16::<u8>::read(&mut tape, 0)), Offset16(4));
     }
 }
