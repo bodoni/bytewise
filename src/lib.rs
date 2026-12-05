@@ -17,6 +17,8 @@ pub use number::{q16, q32, u24};
 pub type Error = std::io::Error;
 
 /// An error caused by another error.
+///
+/// The error is displayed via its description, and the other error is available as its source.
 #[derive(Debug)]
 pub struct ErrorWithSource {
     pub description: String,
@@ -28,7 +30,7 @@ pub type Result<T> = std::io::Result<T>;
 
 impl std::fmt::Display for ErrorWithSource {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}, due to {}", self.description, self.source)
+        formatter.write_str(&self.description)
     }
 }
 

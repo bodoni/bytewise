@@ -109,6 +109,28 @@ fn count() {
 }
 
 #[test]
+fn error() {
+    use std::error::Error as _;
+    use std::io::ErrorKind;
+
+    let result: crate::Result<()> = error!("found a malformed {}", "value");
+    let error = result.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Other);
+    assert_eq!(error.to_string(), "found a malformed value");
+
+    let source = std::io::Error::from(ErrorKind::UnexpectedEof);
+    let result: crate::Result<()> = error!(@from source, "found a malformed {}", "value");
+    let error = result.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::UnexpectedEof);
+    assert_eq!(error.to_string(), "found a malformed value");
+    let source = error.source().unwrap();
+    assert_eq!(
+        source.downcast_ref::<std::io::Error>().unwrap().kind(),
+        ErrorKind::UnexpectedEof,
+    );
+}
+
+#[test]
 fn kinds() {
     let table = ok!(Kinds::read(&mut Cursor::new(vec![3, 2, 1, 1])));
     assert_eq!(table.open, Open::Other(3));

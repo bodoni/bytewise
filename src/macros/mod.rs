@@ -262,19 +262,20 @@ macro_rules! dereference {
 /// Create an error.
 #[macro_export]
 macro_rules! error {
-    (@from $error:ident, $($argument:tt)*) => (
+    (@from $error:ident, $($argument:tt)*) => ({
+        let kind = $error.kind();
         Err(
             std::io::Error::new(
-                std::io::ErrorKind::Other,
+                kind,
                 $crate::ErrorWithSource {
                     description: format!($($argument)*),
                     source: $error,
                 },
             )
         )
-    );
+    });
     ($($argument:tt)*) => (
-        Err(std::io::Error::new(std::io::ErrorKind::Other, format!($($argument)*)))
+        Err(std::io::Error::other(format!($($argument)*)))
     );
 }
 
