@@ -4,16 +4,10 @@ use crate::Result;
 
 /// A type that can read.
 pub trait Read: std::io::Read + std::io::Seek + Sized {
-    /// Read a value.
+    /// Move to a position and return it.
     #[inline]
-    fn take<T: crate::value::Read>(&mut self) -> Result<T> {
-        crate::value::Read::read(self)
-    }
-
-    /// Read a value given a parameter.
-    #[inline]
-    fn take_given<'l, T: crate::walue::Read<'l>>(&mut self, parameter: T::Parameter) -> Result<T> {
-        crate::walue::Read::read(self, parameter)
+    fn jump(&mut self, position: u64) -> Result<u64> {
+        self.seek(std::io::SeekFrom::Start(position))
     }
 
     /// Read a value at an offset from a position.
@@ -58,25 +52,19 @@ pub trait Read: std::io::Read + std::io::Seek + Sized {
         self.take().map(Some)
     }
 
-    #[doc(hidden)]
-    #[inline]
-    fn jump(&mut self, position: u64) -> Result<u64> {
-        self.seek(std::io::SeekFrom::Start(position))
-    }
-
-    #[doc(hidden)]
+    /// Read a value without moving.
     #[inline]
     fn peek<T: crate::value::Read>(&mut self) -> Result<T> {
         self.stay(|tape| crate::value::Read::read(tape))
     }
 
-    #[doc(hidden)]
+    /// Return the current position.
     #[inline]
     fn position(&mut self) -> Result<u64> {
         self.stream_position()
     }
 
-    #[doc(hidden)]
+    /// Call a function and return to the current position.
     fn stay<F, T>(&mut self, mut body: F) -> Result<T>
     where
         F: FnMut(&mut Self) -> Result<T>,
@@ -87,12 +75,24 @@ pub trait Read: std::io::Read + std::io::Seek + Sized {
         result
     }
 
-    #[doc(hidden)]
+    /// Read a value.
+    #[inline]
+    fn take<T: crate::value::Read>(&mut self) -> Result<T> {
+        crate::value::Read::read(self)
+    }
+
+    /// Read a number of bytes.
     #[inline]
     fn take_bytes(&mut self, count: usize) -> Result<Vec<u8>> {
         let mut buffer = vec![0; count];
         self.read_exact(&mut buffer)?;
         Ok(buffer)
+    }
+
+    /// Read a value given a parameter.
+    #[inline]
+    fn take_given<'l, T: crate::walue::Read<'l>>(&mut self, parameter: T::Parameter) -> Result<T> {
+        crate::walue::Read::read(self, parameter)
     }
 }
 
@@ -104,7 +104,7 @@ pub trait Write: std::io::Write + Sized {
         crate::value::Write::write(value, self)
     }
 
-    #[doc(hidden)]
+    /// Write bytes.
     #[inline]
     fn give_bytes(&mut self, value: &[u8]) -> Result<()> {
         self.write_all(value)

@@ -406,7 +406,9 @@ macro_rules! raise {
 /// length of the array. A field followed by `= { value }` is a constant checked when read. A field
 /// followed by a closure is read via the closure, which receives the table read so far, the tape,
 /// and optionally the base, and is written as it is, so tables whose closures do not mirror
-/// writing are to be marked `@read`.
+/// writing are to be marked `@read`. Likewise, offsets stored as integers rather than via the
+/// types in `offset` are written as they are, which leaves them stale once the layout changes, so
+/// tables with such fields are to be marked `@read` too.
 #[macro_export]
 macro_rules! table {
     ($(#[$attribute:meta])* pub $name:ident {
