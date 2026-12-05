@@ -33,6 +33,16 @@ flags! {
     }
 }
 
+flags! {
+    @define
+    pub LenientFlags(u8) {
+        0b0000_0001 => is_set,
+        0b1111_1110 => is_invalid,
+    }
+}
+
+flags!(@read @lenient pub LenientFlags(u8));
+
 table! {
     @read
     pub Closures {
@@ -144,6 +154,9 @@ fn kinds() {
     assert_eq!(ok!(table.to_bytes()), [3, 2, 1, 1]);
     assert!(Kinds::read(&mut Cursor::new(vec![3, 3, 1, 1])).is_err());
     assert!(Kinds::read(&mut Cursor::new(vec![3, 2, 1, 2])).is_err());
+    let flags = ok!(LenientFlags::read(&mut Cursor::new(vec![3])));
+    assert!(flags.is_set());
+    assert!(flags.is_invalid());
 }
 
 #[test]

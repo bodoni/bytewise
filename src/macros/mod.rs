@@ -345,6 +345,16 @@ macro_rules! flags {
 
         $crate::graph! { @read $name }
     );
+    (@read @lenient pub $name:ident($type:ty)) => (
+        impl $crate::value::Read for $name {
+            #[inline]
+            fn read<T: $crate::tape::Read>(tape: &mut T) -> $crate::Result<Self> {
+                Ok($name(tape.take::<$type>()?))
+            }
+        }
+
+        $crate::graph! { @read $name }
+    );
     (@write pub $name:ident($type:ty)) => (
         impl $crate::value::Write for $name {
             #[inline]
