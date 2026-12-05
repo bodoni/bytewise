@@ -12,21 +12,7 @@ macro_rules! implement {
         #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
         pub struct $name<T>(pub T);
 
-        impl<T> std::ops::Deref for $name<T> {
-            type Target = T;
-
-            #[inline]
-            fn deref(&self) -> &Self::Target {
-                &self.0
-            }
-        }
-
-        impl<T> std::ops::DerefMut for $name<T> {
-            #[inline]
-            fn deref_mut(&mut self) -> &mut Self::Target {
-                &mut self.0
-            }
-        }
+        dereference! { $name<T>::0 => T }
 
         impl<T> From<T> for $name<T> {
             #[inline]
