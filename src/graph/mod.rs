@@ -1,4 +1,4 @@
-//! Object graphs.
+//! Graphs.
 //!
 //! Objects are written children first and refer to one another via offsets relative to the start
 //! of the object holding the offset. Identical objects, including what they refer to, are written
@@ -16,7 +16,7 @@ mod order;
 #[cfg(test)]
 mod tests;
 
-/// An object graph.
+/// A graph.
 #[derive(Debug, Default)]
 pub struct Graph {
     objects: Vec<Object>,
