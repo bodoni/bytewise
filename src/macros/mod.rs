@@ -262,7 +262,7 @@ macro_rules! dereference {
 /// Create an error.
 #[macro_export]
 macro_rules! error {
-    (@from $error:ident, $($argument:tt)*) => ({
+    (@context $error:ident, $($argument:tt)*) => ({
         let kind = $error.kind();
         Err(
             std::io::Error::new(
@@ -285,9 +285,9 @@ macro_rules! flags {
     ($(#[$attribute:meta])* pub $name:ident($type:ty) {
         $($value:expr => $variant:ident,)*
     }) => (
-        flags!(@define $(#[$attribute])* pub $name($type) { $($value => $variant,)* });
-        flags!(@read pub $name($type));
-        flags!(@write pub $name($type));
+        $crate::flags!(@define $(#[$attribute])* pub $name($type) { $($value => $variant,)* });
+        $crate::flags!(@read pub $name($type));
+        $crate::flags!(@write pub $name($type));
     );
     (@define $(#[$attribute:meta])* pub $name:ident($type:ty) {
         $($value:expr => $variant:ident,)*
@@ -405,17 +405,17 @@ macro_rules! table {
             $(|$($argument:tt),+| $body:block)?,
         )*
     }) => (
-        table! {
+        $crate::table! {
             @define
             $(#[$attribute])* pub $name { $($field ($($type)+),)* }
         }
-        table! {
+        $crate::table! {
             @internal @read
             pub $name {
                 $($field ($($type)+) [$($count)?] [$($value)?] $(|$($argument),+| $body)?,)*
             }
         }
-        table! {
+        $crate::table! {
             @internal @write
             pub $name { $($field [$($count)?],)* }
         }
@@ -431,11 +431,11 @@ macro_rules! table {
             $(|$($argument:tt),+| $body:block)?,
         )*
     }) => (
-        table! {
+        $crate::table! {
             @define
             $(#[$attribute])* pub $name { $($field ($($type)+),)* }
         }
-        table! {
+        $crate::table! {
             @internal @read
             pub $name {
                 $($field ($($type)+) [$($count)?] [$($value)?] $(|$($argument),+| $body)?,)*
@@ -453,7 +453,7 @@ macro_rules! table {
             fn read<T: $crate::tape::Read>(tape: &mut T, base: u64) -> $crate::Result<Self> {
                 let mut table: $name = $name::default();
                 $(
-                    table.$field = table!(
+                    table.$field = $crate::table!(
                         @internal @take $name, table.$field, tape, base
                         [$type] [$($count)?] [$($value)?] $(|$($argument),+| $body)?
                     );
@@ -531,7 +531,7 @@ macro_rules! table {
         impl $crate::graph::Write for $name {
             fn write(&self, graph: &mut $crate::graph::Graph) -> $crate::Result<()> {
                 $(let $field = &self.$field;)*
-                $(table!(@internal @count $name, $field [$($count)?]);)*
+                $($crate::table!(@internal @count $name, $field [$($count)?]);)*
                 $($crate::graph::Write::write($field, graph)?;)*
                 Ok(())
             }

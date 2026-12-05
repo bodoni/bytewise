@@ -119,10 +119,14 @@ fn error() {
     assert_eq!(error.to_string(), "found a malformed value");
 
     let source = std::io::Error::from(ErrorKind::UnexpectedEof);
-    let result: crate::Result<()> = error!(@from source, "found a malformed {}", "value");
+    let result: crate::Result<()> = error!(@context source, "found a malformed {}", "value");
     let error = result.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::UnexpectedEof);
     assert_eq!(error.to_string(), "found a malformed value");
+    assert_eq!(
+        format!("{error:#}"),
+        "found a malformed value, due to unexpected end of file",
+    );
     let source = error.source().unwrap();
     assert_eq!(
         source.downcast_ref::<std::io::Error>().unwrap().kind(),

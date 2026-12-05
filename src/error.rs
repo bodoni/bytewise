@@ -8,7 +8,8 @@ pub type Result<T> = std::io::Result<T>;
 
 /// An error caused by another error.
 ///
-/// The error is displayed via its description, and the other error is available as its source.
+/// The error is displayed via its description, and the other error is available as its source. The
+/// alternate form, `{:#}`, displays the description followed by the other error in the same form.
 #[derive(Debug)]
 pub struct Context {
     pub description: String,
@@ -17,7 +18,11 @@ pub struct Context {
 
 impl std::fmt::Display for Context {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.description)
+        if formatter.alternate() {
+            write!(formatter, "{}, due to {:#}", self.description, self.source)
+        } else {
+            formatter.write_str(&self.description)
+        }
     }
 }
 
