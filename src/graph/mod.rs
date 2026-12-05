@@ -39,6 +39,12 @@ pub enum Size {
     Four,
 }
 
+/// A type that can be written into a graph.
+pub trait Write {
+    /// Write the value into the current object, together with the objects it refers to.
+    fn write(&self, graph: &mut Graph) -> Result<()>;
+}
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 struct Link {
     position: usize,
@@ -59,10 +65,10 @@ impl Graph {
         self.stack.push(Object::default());
     }
 
-    /// Write a value into the current object.
+    /// Write a value into the current object, together with the objects it refers to.
     #[inline]
-    pub fn give<T: crate::value::Write + ?Sized>(&mut self, value: &T) -> Result<()> {
-        value.write(&mut self.current()?.bytes)
+    pub fn give<T: Write + ?Sized>(&mut self, value: &T) -> Result<()> {
+        value.write(self)
     }
 
     /// Write an offset to a closed object into the current object.
@@ -143,3 +149,49 @@ impl Size {
         }
     }
 }
+
+impl<T: Write> Write for [T] {
+    fn write(&self, graph: &mut Graph) -> Result<()> {
+        for value in self.iter() {
+            value.write(graph)?;
+        }
+        Ok(())
+    }
+}
+
+impl<T: Write> Write for Vec<T> {
+    #[inline]
+    fn write(&self, graph: &mut Graph) -> Result<()> {
+        self.as_slice().write(graph)
+    }
+}
+
+macro_rules! implement {
+    ($($type:ty),* $(,)?) => {
+        $(
+            impl Write for $type {
+                #[inline]
+                fn write(&self, graph: &mut Graph) -> Result<()> {
+                    crate::value::Write::write(self, &mut graph.current()?.bytes)
+                }
+            }
+        )*
+    };
+}
+
+implement!(
+    i8,
+    u8,
+    i16,
+    u16,
+    i32,
+    i64,
+    u32,
+    crate::q16,
+    crate::q32,
+    crate::u24,
+    [i8; 4],
+    [u8; 3],
+    [u8; 4],
+    [u8; 10],
+);
