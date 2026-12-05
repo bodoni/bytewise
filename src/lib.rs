@@ -3,6 +3,7 @@
 #[macro_use]
 mod macros;
 
+pub mod error;
 pub mod graph;
 pub mod offset;
 pub mod tape;
@@ -11,32 +12,5 @@ pub mod walue;
 
 mod number;
 
+pub use error::{Error, Result};
 pub use number::{q16, q32, u24};
-
-/// An error.
-pub type Error = std::io::Error;
-
-/// An error caused by another error.
-///
-/// The error is displayed via its description, and the other error is available as its source.
-#[derive(Debug)]
-pub struct ContextError {
-    pub description: String,
-    pub source: Error,
-}
-
-/// A result.
-pub type Result<T> = std::io::Result<T>;
-
-impl std::fmt::Display for ContextError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.description)
-    }
-}
-
-impl std::error::Error for ContextError {
-    #[inline]
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.source)
-    }
-}

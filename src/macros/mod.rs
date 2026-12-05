@@ -267,7 +267,7 @@ macro_rules! error {
         Err(
             std::io::Error::new(
                 kind,
-                $crate::ContextError {
+                $crate::error::Context {
                     description: format!($($argument)*),
                     source: $error,
                 },
