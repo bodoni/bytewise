@@ -49,6 +49,8 @@ macro_rules! choices {
                 tape.give(&value)
             }
         }
+
+        $crate::graph! { $name }
     );
     ($(#[$attribute:meta])* pub $name:ident($type:ty) {
         $($value:expr => $variant:ident,)*
@@ -110,6 +112,8 @@ macro_rules! choices {
                 tape.give(&value)
             }
         }
+
+        $crate::graph! { $name }
     );
     ($(#[$attribute:meta])* pub $name:ident($type:ty) {
         $($value:expr => $variant:ident($string:expr),)*
@@ -179,6 +183,8 @@ macro_rules! choices {
                 tape.give(&value)
             }
         }
+
+        $crate::graph! { $name }
     );
 }
 
@@ -332,6 +338,8 @@ macro_rules! flags {
                 Ok(value)
             }
         }
+
+        $crate::graph! { @read $name }
     );
     (@write pub $name:ident($type:ty)) => (
         impl $crate::value::Write for $name {
@@ -340,93 +348,33 @@ macro_rules! flags {
                 tape.give(&self.0)
             }
         }
+
+        $crate::graph! { @write $name }
     );
 }
 
-#[doc(hidden)]
+/// Implement reading and writing as part of objects for values read and written on their own.
 #[macro_export]
-macro_rules! jump_take {
-    (@unwrap $tape:ident, $position:ident, $offset:expr) => ({
-        $tape.jump($position + $offset as u64)?;
-        $tape.take()?
-    });
-    (@unwrap $tape:ident, $position:ident, $count:expr, $offsets:expr) => (
-        jump_take!(@unwrap $tape, $position, $count, i => $offsets[i])
-    );
-    (@unwrap $tape:ident, $position:ident, $count:expr, $i:ident => $iterator:expr) => ({
-        let mut values = Vec::with_capacity($count as usize);
-        for $i in 0..($count as usize) {
-            $tape.jump($position + $iterator as u64)?;
-            values.push($tape.take()?);
-        }
-        values
-    });
-    ($tape:ident, $position:ident, $offset:expr) => (
-        Ok(jump_take!(@unwrap $tape, $position, $offset))
-    );
-    ($tape:ident, $position:ident, $count:expr, $offsets:expr) => (
-        Ok(jump_take!(@unwrap $tape, $position, $count, i => $offsets[i]))
-    );
-    ($tape:ident, $position:ident, $count:expr, $i:ident => $iterator:expr) => (
-        Ok(jump_take!(@unwrap $tape, $position, $count, $i => $iterator))
-    );
-}
-
-#[doc(hidden)]
-#[macro_export]
-macro_rules! jump_take_given {
-    (@unwrap $tape:ident, $position:ident, $offset:expr, $parameter:expr) => ({
-        $tape.jump($position + $offset as u64)?;
-        $tape.take_given($parameter)?
-    });
-    (@unwrap $tape:ident, $position:ident, $count:expr, $offsets:expr, $parameter:expr) => (
-        jump_take_given!(@unwrap $tape, $position, $count, i => $offsets[i], $parameter)
-    );
-    (@unwrap $tape:ident, $position:ident, $count:expr, $i:ident => $iterator:expr,
-     $parameter:expr) => ({
-        let mut values = Vec::with_capacity($count as usize);
-        for $i in 0..($count as usize) {
-            $tape.jump($position + $iterator as u64)?;
-            values.push($tape.take_given($parameter)?);
-        }
-        values
-    });
-    ($tape:ident, $position:ident, $offset:expr, $parameter:expr) => (
-        Ok(jump_take_given!(@unwrap $tape, $position, $offset, $parameter))
-    );
-    ($tape:ident, $position:ident, $count:expr, $offsets:expr, $parameter:expr) => (
-        Ok(jump_take_given!(@unwrap $tape, $position, $count, i => $offsets[i], $parameter))
-    );
-}
-
-#[doc(hidden)]
-#[macro_export]
-macro_rules! jump_take_maybe {
-    (@unwrap $tape:ident, $position:ident, $offset:expr) => (
-        if $offset > 0 {
-            $tape.jump($position + $offset as u64)?;
-            Some($tape.take()?)
-        } else {
-            None
-        }
-    );
-    (@unwrap $tape:ident, $position:ident, $count:expr, $i:ident => $iterator:expr) => ({
-        let mut values = Vec::with_capacity($count as usize);
-        for $i in 0..($count as usize) {
-            if $iterator > 0 {
-                $tape.jump($position + $iterator as u64)?;
-                values.push(Some($tape.take()?));
-            } else {
-                values.push(None);
+macro_rules! graph {
+    (@read $($type:ty),+ $(,)?) => ($(
+        impl $crate::graph::Read for $type {
+            #[inline]
+            fn read<T: $crate::tape::Read>(tape: &mut T, _: u64) -> $crate::Result<Self> {
+                tape.take()
             }
         }
-        values
-    });
-    ($tape:ident, $position:ident, $offset:expr) => (
-        Ok(jump_take_maybe!(@unwrap $tape, $position, $offset))
-    );
-    ($tape:ident, $position:ident, $count:expr, $offsets:expr) => (
-        Ok(jump_take_maybe!(@unwrap $tape, $position, $count, i => $offsets[i]))
+    )+);
+    (@write $($type:ty),+ $(,)?) => ($(
+        impl $crate::graph::Write for $type {
+            #[inline]
+            fn write(&self, graph: &mut $crate::graph::Graph) -> $crate::Result<()> {
+                graph.give(self)
+            }
+        }
+    )+);
+    ($($type:ty),+ $(,)?) => (
+        $crate::graph! { @read $($type),+ }
+        $crate::graph! { @write $($type),+ }
     );
 }
 
@@ -437,62 +385,35 @@ macro_rules! raise {
 }
 
 /// Implement a table.
+///
+/// A table is defined, read, and written by default; `@read` limits it to being defined and read,
+/// and `@define` to being defined. Fields are read and written in order. A field followed by
+/// `[count]` is an array whose length is given by the field `count`, which is written as the
+/// length of the array. A field followed by `= { value }` is a constant checked when read. A field
+/// followed by a closure is read via the closure, which receives the table read so far, the tape,
+/// and optionally the base, and is written as it is, so tables whose closures do not mirror
+/// writing are to be marked `@read`.
 #[macro_export]
 macro_rules! table {
     ($(#[$attribute:meta])* pub $name:ident {
-        $($field:ident ($($type:tt)+) $(= $value:block)* $(|$($argument:tt),+| $body:block)*,)*
+        $(
+            $field:ident ($($type:tt)+) $([$count:ident])? $(= $value:block)?
+            $(|$($argument:tt),+| $body:block)?,
+        )*
     }) => (
         table! {
             @define
             $(#[$attribute])* pub $name { $($field ($($type)+),)* }
         }
         table! {
-            @read
-            pub $name { $($field ($($type)+) [$($value)*] $(|$($argument),+| $body)*,)* }
-        }
-    );
-    (@position $(#[$attribute:meta])* pub $name:ident {
-        $($field:ident ($($type:tt)+) $(= $value:block)* $(|$($argument:tt),+| $body:block)*,)*
-    }) => (
-        table! {
-            @define
-            $(#[$attribute])* pub $name { $($field ($($type)+),)* }
+            @internal @read
+            pub $name {
+                $($field ($($type)+) [$($count)?] [$($value)?] $(|$($argument),+| $body)?,)*
+            }
         }
         table! {
-            @read @position
-            pub $name { $($field ($($type)+) [$($value)*] $(|$($argument),+| $body)*,)* }
-        }
-    );
-    (@position @write $(#[$attribute:meta])* pub $name:ident {
-        $($field:ident ($($type:tt)+) $(= $value:block)* $(|$($argument:tt),+| $body:block)*,)*
-    }) => (
-        table! {
-            @define
-            $(#[$attribute])* pub $name { $($field ($($type)+),)* }
-        }
-        table! {
-            @read @position
-            pub $name { $($field ($($type)+) [$($value)*] $(|$($argument),+| $body)*,)* }
-        }
-        table! {
-            @write
-            pub $name { $($field ($($type)+) [],)* }
-        }
-    );
-    (@write $(#[$attribute:meta])* pub $name:ident {
-        $($field:ident ($($type:tt)+) $(= $value:block)* $(|$($argument:tt),+| $body:block)*,)*
-    }) => (
-        table! {
-            @define
-            $(#[$attribute])* pub $name { $($field ($($type)+),)* }
-        }
-        table! {
-            @read
-            pub $name { $($field ($($type)+) [$($value)*] $(|$($argument),+| $body)*,)* }
-        }
-        table! {
-            @write
-            pub $name { $($field ($($type)+) [],)* }
+            @internal @write
+            pub $name { $($field [$($count)?],)* }
         }
     );
     (@define $(#[$attribute:meta])* pub $name:ident { $($field:ident ($type:ty),)* }) => (
@@ -500,51 +421,75 @@ macro_rules! table {
         #[derive(Clone, Debug, Default)]
         pub struct $name { $(pub $field: $type,)* }
     );
-
-    (@read pub $name:ident {
-        $($field:ident ($type:ty) [$($value:block)*] $(|$($argument:tt),+| $body:block)*,)*
+    (@read $(#[$attribute:meta])* pub $name:ident {
+        $(
+            $field:ident ($($type:tt)+) $([$count:ident])? $(= $value:block)?
+            $(|$($argument:tt),+| $body:block)?,
+        )*
     }) => (
-        impl $crate::value::Read for $name {
-            fn read<T: $crate::tape::Read>(tape: &mut T) -> $crate::Result<Self> {
-                let mut table: $name = $name::default();
-                $({
-                    let value = table!(
-                        @read $name, table.$field, tape [] [$type] [$($value)*]
-                        $(|$($argument),+| $body)*
-                    );
-                    #[allow(forgetting_copy_types)]
-                    std::mem::forget(std::mem::replace(&mut table.$field, value));
-                })*
-                Ok(table)
-            }
+        table! {
+            @define
+            $(#[$attribute])* pub $name { $($field ($($type)+),)* }
         }
-    );
-    (@read @position pub $name:ident {
-        $($field:ident ($type:ty) [$($value:block)*] $(|$($argument:tt),+| $body:block)*,)*
-    }) => (
-        impl $crate::value::Read for $name {
-            fn read<T: $crate::tape::Read>(tape: &mut T) -> $crate::Result<Self> {
-                let position = tape.position()?;
-                let mut table: $name = $name::default();
-                $({
-                    let value = table!(
-                        @read $name, table.$field, tape [position] [$type] [$($value)*]
-                        $(|$($argument),+| $body)*
-                    );
-                    #[allow(forgetting_copy_types, clippy::forget_non_drop)]
-                    std::mem::forget(std::mem::replace(&mut table.$field, value));
-                })*
-                Ok(table)
+        table! {
+            @internal @read
+            pub $name {
+                $($field ($($type)+) [$($count)?] [$($value)?] $(|$($argument),+| $body)?,)*
             }
         }
     );
 
-    (@read $name:ident, $this:ident . $field:ident, $tape:ident [$($position:tt)*] [$type:ty] []) => (
-        $tape.take()?
+    (@internal @read pub $name:ident {
+        $(
+            $field:ident ($type:ty) [$($count:ident)?] [$($value:block)?]
+            $(|$($argument:tt),+| $body:block)?,
+        )*
+    }) => (
+        impl $crate::graph::Read for $name {
+            fn read<T: $crate::tape::Read>(tape: &mut T, base: u64) -> $crate::Result<Self> {
+                let mut table: $name = $name::default();
+                $(
+                    table.$field = table!(
+                        @internal @take $name, table.$field, tape, base
+                        [$type] [$($count)?] [$($value)?] $(|$($argument),+| $body)?
+                    );
+                )*
+                Ok(table)
+            }
+        }
+
+        impl $crate::value::Read for $name {
+            #[inline]
+            fn read<T: $crate::tape::Read>(tape: &mut T) -> $crate::Result<Self> {
+                let base = tape.position()?;
+                $crate::graph::Read::read(tape, base)
+            }
+        }
     );
-    (@read $name:ident, $this:ident . $field:ident, $tape:ident [$($position:tt)*] [$type:ty]
-     [$value:block]) => ({
-        let value = $tape.take()?;
+    (@internal @take $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
+     [$type:ty] [] []) => (
+        $crate::graph::Read::read($tape, $base)?
+    );
+    (@internal @take $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
+     [$type:ty] [$count:ident] []) => ({
+        let count = match usize::try_from($this.$count) {
+            Ok(count) => count,
+            _ => $crate::raise!(
+                concat!(
+                    "found a malformed field ",
+                    module_path!(), "::", stringify!($name), "::", stringify!($count),
+                ),
+            ),
+        };
+        let mut values = Vec::with_capacity(count);
+        for _ in 0..count {
+            values.push($crate::graph::Read::read($tape, $base)?);
+        }
+        values
+    });
+    (@internal @take $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
+     [$type:ty] [] [$value:block]) => ({
+        let value: $type = $crate::graph::Read::read($tape, $base)?;
         if value != $value {
             $crate::raise!(
                 concat!(
@@ -558,8 +503,8 @@ macro_rules! table {
         }
         value
     });
-    (@read $name:ident, $this:ident . $field:ident, $tape:ident [] [$type:ty] []
-     |$this_:tt, $tape_:tt| $body:block) => ({
+    (@internal @take $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
+     [$type:ty] [] [] |$this_:tt, $tape_:tt| $body:block) => ({
         #[inline]
         fn read<T: $crate::tape::Read>(
             $this_: &$name,
@@ -567,103 +512,237 @@ macro_rules! table {
         ) -> $crate::Result<$type> $body
         read(&$this, $tape)?
     });
-    (@read $name:ident, $this:ident . $field:ident, $tape:ident [$position:ident] [$type:ty] []
-     |$this_:tt, $tape_:tt, $position_:tt| $body:block) => ({
+    (@internal @take $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
+     [$type:ty] [] [] |$this_:tt, $tape_:tt, $base_:tt| $body:block) => ({
         #[inline]
         fn read<T: $crate::tape::Read>(
             $this_: &$name,
             $tape_: &mut T,
-            $position_: u64,
+            $base_: u64,
         ) -> $crate::Result<$type> $body
-        read(&$this, $tape, $position)?
+        read(&$this, $tape, $base)?
     });
 
-    (@write pub $name:ident {
-        $($field:ident ($($type:tt)+) [],)*
-    }) => (
-        impl $crate::value::Write for $name {
-            fn write<T: $crate::tape::Write>(&self, tape: &mut T) -> $crate::Result<()> {
-                $(table!(@write $name, self.$field, tape [] [$($type)+]);)*
+    (@internal @write pub $name:ident { $($field:ident [$($count:ident)?],)* }) => (
+        impl $crate::graph::Write for $name {
+            fn write(&self, graph: &mut $crate::graph::Graph) -> $crate::Result<()> {
+                $(let $field = &self.$field;)*
+                $(table!(@internal @count $name, $field [$($count)?]);)*
+                $($crate::graph::Write::write($field, graph)?;)*
                 Ok(())
             }
         }
+
+        impl $crate::value::Write for $name {
+            #[inline]
+            fn write<T: $crate::tape::Write>(&self, tape: &mut T) -> $crate::Result<()> {
+                tape.give_bytes(&$crate::graph::Write::to_bytes(self)?)
+            }
+        }
     );
-    (@write $name:ident, $this:ident . $field:ident, $tape:ident [] [Vec<u8>]) => (
-        $tape.give_bytes(&*$this.$field)?;
-    );
-    (@write $name:ident, $this:ident . $field:ident, $tape:ident [] [Vec<$type:ty>]) => (
-        $tape.give(&*$this.$field)?;
-    );
-    (@write $name:ident, $this:ident . $field:ident, $tape:ident [] [$type:ty]) => (
-        $tape.give(&$this.$field)?;
+    (@internal @count $name:ident, $field:ident []) => ();
+    (@internal @count $name:ident, $field:ident [$count:ident]) => (
+        let $count = &{
+            #[inline]
+            fn convert<T: TryFrom<usize>>(_: &T, value: usize) -> Option<T> {
+                T::try_from(value).ok()
+            }
+
+            match convert($count, $field.len()) {
+                Some(value) => value,
+                _ => $crate::raise!(
+                    concat!(
+                        "found too many values in ",
+                        module_path!(), "::", stringify!($name), "::", stringify!($field),
+                    ),
+                ),
+            }
+        };
     );
 }
 
 #[cfg(test)]
 mod tests {
-    #![allow(dead_code)]
+    use std::io::Cursor;
+
+    use crate::offset::Offset16;
+    use crate::tape::Read as _;
+    use crate::value::{Read as _, Write as _};
+
+    macro_rules! ok(($result:expr) => ($result.unwrap()));
+
+    choices! {
+        pub Open(u8) {
+            1 => One,
+            _ => Other,
+        }
+    }
+
+    choices! {
+        pub Closed(u8) {
+            1 => One,
+            2 => Two,
+        }
+    }
+
+    choices! {
+        pub Named(u8) {
+            1 => One("one"),
+        }
+    }
+
+    flags! {
+        pub Flags(u8) {
+            0b0000_0001 => is_set,
+            0b1111_1110 => is_invalid,
+        }
+    }
 
     table! {
-        pub Read {
-            major_version (u16) = { 1 },
-            minor_version (u16),
+        @read
+        pub Closures {
+            count (u16),
 
-            records (Vec<u16>) |_, tape| {
-                tape.take_given(0)
+            values (Vec<u8>) |this, tape| {
+                tape.take_given(this.count as usize)
             },
 
-            data (Vec<u8>) |_, tape| {
-                tape.take_given(0)
+            base (u64) |_, _, base| {
+                Ok(base)
             },
         }
     }
 
     table! {
-        @position
-        pub ReadWithPosition {
-            major_version (u16) = { 1 },
-            minor_version (u16),
-
-            records (Vec<u16>) |_, tape, _| {
-                tape.take_given(0)
-            },
-
-            data (Vec<u8>) |_, tape, _| {
-                tape.take_given(0)
-            },
+        pub Header {
+            tag    (u16             ),
+            record (Offset16<Record>),
         }
     }
 
     table! {
-        @position
-        @write
-        pub ReadWithPositionAndWrite {
-            major_version (u16) = { 1 },
-            minor_version (u16),
-
-            records (Vec<u16>) |_, tape, _| {
-                tape.take_given(0)
-            },
-
-            data (Vec<u8>) |_, tape, _| {
-                tape.take_given(0)
-            },
+        pub List {
+            version (u16        ) = { 1 },
+            count   (u16        ),
+            headers (Vec<Header>) [count],
         }
     }
 
     table! {
-        @write
-        pub ReadAndWrite {
-            major_version (u16) = { 1 },
-            minor_version (u16),
-
-            records (Vec<u16>) |_, tape| {
-                tape.take_given(0)
-            },
-
-            data (Vec<u8>) |_, tape| {
-                tape.take_given(0)
-            },
+        pub Record {
+            value (u16),
         }
+    }
+
+    table! {
+        pub Kinds {
+            open   (Open  ),
+            closed (Closed),
+            named  (Named ),
+            flags  (Flags ),
+        }
+    }
+
+    table! {
+        pub Small {
+            count  (u8     ),
+            values (Vec<u8>) [count],
+        }
+    }
+
+    #[test]
+    fn closures() {
+        let mut tape = Cursor::new(vec![0xff, 0, 2, 5, 6]);
+        ok!(tape.take::<u8>());
+        let table = ok!(Closures::read(&mut tape));
+        assert_eq!(table.values, [5, 6]);
+        assert_eq!(table.base, 1);
+    }
+
+    #[test]
+    fn count() {
+        let table = Small {
+            count: 0,
+            values: vec![1, 2],
+        };
+        assert_eq!(ok!(table.to_bytes()), [2, 1, 2]);
+        let table = Small {
+            count: 0,
+            values: vec![0; 256],
+        };
+        assert!(table.to_bytes().is_err());
+    }
+
+    #[test]
+    fn kinds() {
+        let table = ok!(Kinds::read(&mut Cursor::new(vec![3, 2, 1, 1])));
+        assert_eq!(table.open, Open::Other(3));
+        assert_eq!(table.closed, Closed::Two);
+        assert_eq!(table.named, Named::One);
+        assert!(table.flags.is_set());
+        assert_eq!(ok!(table.to_bytes()), [3, 2, 1, 1]);
+        assert!(Kinds::read(&mut Cursor::new(vec![3, 3, 1, 1])).is_err());
+        assert!(Kinds::read(&mut Cursor::new(vec![3, 2, 1, 2])).is_err());
+    }
+
+    #[test]
+    fn read() {
+        #[rustfmt::skip]
+        let mut tape = Cursor::new(vec![
+            0xff,
+            0, 1,
+            0, 2,
+            0, 7, 0, 12,
+            0, 8, 0, 14,
+            1, 2,
+            3, 4,
+        ]);
+        ok!(tape.take::<u8>());
+        let table = ok!(List::read(&mut tape));
+        assert_eq!(table.count, 2);
+        assert_eq!(table.headers[0].tag, 7);
+        assert_eq!(table.headers[0].record.value, 0x0102);
+        assert_eq!(table.headers[1].tag, 8);
+        assert_eq!(table.headers[1].record.value, 0x0304);
+
+        let mut tape = Cursor::new(vec![0, 2, 0, 0]);
+        assert!(List::read(&mut tape).is_err());
+    }
+
+    #[test]
+    fn write() {
+        let record = Offset16(Record { value: 0x0102 });
+        let table = List {
+            version: 1,
+            count: 0,
+            headers: vec![
+                Header {
+                    tag: 7,
+                    record: record.clone(),
+                },
+                Header {
+                    tag: 8,
+                    record: Offset16(Record { value: 0x0304 }),
+                },
+                Header { tag: 9, record },
+            ],
+        };
+        let bytes = ok!(table.to_bytes());
+        #[rustfmt::skip]
+        assert_eq!(
+            bytes,
+            [
+                0, 1,
+                0, 3,
+                0, 7, 0, 16,
+                0, 8, 0, 18,
+                0, 9, 0, 16,
+                1, 2,
+                3, 4,
+            ],
+        );
+        let table = ok!(List::read(&mut Cursor::new(bytes)));
+        assert_eq!(table.count, 3);
+        assert_eq!(table.headers[2].record.value, 0x0102);
     }
 }

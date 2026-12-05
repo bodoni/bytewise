@@ -53,6 +53,15 @@ pub trait Read: Sized {
 pub trait Write {
     /// Write the value into the current object, together with the objects it refers to.
     fn write(&self, graph: &mut Graph) -> Result<()>;
+
+    /// Write the value, together with the objects it refers to, into a vector.
+    fn to_bytes(&self) -> Result<Vec<u8>> {
+        let mut graph = Graph::default();
+        graph.open();
+        graph.put(self)?;
+        let root = graph.close()?;
+        graph.build(root)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -75,9 +84,15 @@ impl Graph {
         self.stack.push(Object::default());
     }
 
+    /// Write a value into the current object.
+    #[inline]
+    pub fn give<T: crate::value::Write + ?Sized>(&mut self, value: &T) -> Result<()> {
+        value.write(&mut self.current()?.bytes)
+    }
+
     /// Write a value into the current object, together with the objects it refers to.
     #[inline]
-    pub fn give<T: Write + ?Sized>(&mut self, value: &T) -> Result<()> {
+    pub fn put<T: Write + ?Sized>(&mut self, value: &T) -> Result<()> {
         value.write(self)
     }
 
@@ -176,27 +191,7 @@ impl<T: Write> Write for Vec<T> {
     }
 }
 
-macro_rules! implement {
-    ($($type:ty),* $(,)?) => {
-        $(
-            impl Read for $type {
-                #[inline]
-                fn read<T: crate::tape::Read>(tape: &mut T, _: u64) -> Result<Self> {
-                    tape.take()
-                }
-            }
-
-            impl Write for $type {
-                #[inline]
-                fn write(&self, graph: &mut Graph) -> Result<()> {
-                    crate::value::Write::write(self, &mut graph.current()?.bytes)
-                }
-            }
-        )*
-    };
-}
-
-implement!(
+graph! {
     i8,
     u8,
     i16,
@@ -211,4 +206,4 @@ implement!(
     [u8; 3],
     [u8; 4],
     [u8; 10],
-);
+}

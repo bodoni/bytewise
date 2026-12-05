@@ -40,7 +40,7 @@ macro_rules! implement {
         impl<T: crate::graph::Write> crate::graph::Write for $name<T> {
             fn write(&self, graph: &mut crate::graph::Graph) -> Result<()> {
                 graph.open();
-                graph.give(&self.0)?;
+                graph.put(&self.0)?;
                 let index = graph.close()?;
                 graph.link(crate::graph::Size::$size, index)
             }
@@ -50,7 +50,7 @@ macro_rules! implement {
             #[inline]
             fn write(&self, graph: &mut crate::graph::Graph) -> Result<()> {
                 match self {
-                    Some(value) => graph.give(value),
+                    Some(value) => graph.put(value),
                     _ => graph.give(&<$type>::default()),
                 }
             }
@@ -147,10 +147,10 @@ mod tests {
         let mut graph = Graph::default();
         graph.open();
         ok!(graph.give(&0xffu8));
-        ok!(graph.give(&Offset16(2u16)));
-        ok!(graph.give(&Some(Offset24(3u8))));
-        ok!(graph.give(&None::<Offset32<u8>>));
-        ok!(graph.give(&vec![Offset16(4u8), Offset16(4u8)]));
+        ok!(graph.put(&Offset16(2u16)));
+        ok!(graph.put(&Some(Offset24(3u8))));
+        ok!(graph.put(&None::<Offset32<u8>>));
+        ok!(graph.put(&vec![Offset16(4u8), Offset16(4u8)]));
         let root = ok!(graph.close());
         let bytes = ok!(graph.build(root));
         assert_eq!(bytes.len(), 14 + 2 + 1 + 1);
