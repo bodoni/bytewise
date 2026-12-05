@@ -18,7 +18,7 @@ fn distance() {
     ok!(graph.link(Size::Two, large));
     ok!(graph.link(Size::Two, parent));
     let root = ok!(graph.close());
-    let bytes = ok!(graph.finish(root));
+    let bytes = ok!(graph.build(root));
     assert_eq!(&bytes[..8], [0, 7, 0, 4, 0, 2, 1, 0xaa]);
     assert_eq!(bytes.len(), 107);
 }
@@ -40,7 +40,7 @@ fn parents() {
     ok!(graph.link(Size::Two, large));
     ok!(graph.link(Size::Two, small));
     let root = ok!(graph.close());
-    let bytes = ok!(graph.finish(root));
+    let bytes = ok!(graph.build(root));
     assert_eq!(&bytes[..8], [0, 6, 0, 4, 0, 104, 0, 102]);
     assert_eq!(&bytes[107..], [0xaa, 1]);
 }
@@ -58,7 +58,7 @@ fn width() {
     ok!(graph.link(Size::Four, small));
     ok!(graph.link(Size::Two, large));
     let root = ok!(graph.close());
-    let bytes = ok!(graph.finish(root));
+    let bytes = ok!(graph.build(root));
     assert_eq!(&bytes[..7], [0, 0, 0, 106, 0, 6, 0xaa]);
     assert_eq!(bytes[106], 1);
 }

@@ -12,7 +12,7 @@ fn errors() {
     graph.open();
     let index = ok!(graph.close());
     graph.open();
-    assert!(graph.finish(index).is_err());
+    assert!(graph.build(index).is_err());
 
     let mut other = Graph::default();
     other.open();
@@ -22,7 +22,7 @@ fn errors() {
     let mut graph = Graph::default();
     graph.open();
     assert!(graph.link(Size::Two, index).is_err());
-    assert!(Graph::default().finish(index).is_err());
+    assert!(Graph::default().build(index).is_err());
 }
 
 #[test]
@@ -39,7 +39,7 @@ fn link() {
     ok!(graph.give(&0u16));
     let root = ok!(graph.close());
     assert_eq!(
-        ok!(graph.finish(root)),
+        ok!(graph.build(root)),
         [1, 0, 12, 0, 0, 12, 0, 0, 0, 12, 0, 0, 0xaa, 0xaa, 0xaa],
     );
 }
@@ -54,7 +54,7 @@ fn nest() {
     let child = ok!(graph.close());
     ok!(graph.link(Size::Two, child));
     let root = ok!(graph.close());
-    assert_eq!(ok!(graph.finish(root)), [1, 0, 3, 2]);
+    assert_eq!(ok!(graph.build(root)), [1, 0, 3, 2]);
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn overflow() {
     ok!(graph.give(&vec![0u8; 0xffff][..]));
     ok!(graph.link(Size::Two, child));
     let root = ok!(graph.close());
-    assert!(graph.finish(root).is_err());
+    assert!(graph.build(root).is_err());
 
     let mut graph = Graph::default();
     graph.open();
@@ -80,7 +80,7 @@ fn overflow() {
     ok!(graph.link(Size::Two, large));
     ok!(graph.link(Size::Three, child));
     let root = ok!(graph.close());
-    let bytes = ok!(graph.finish(root));
+    let bytes = ok!(graph.build(root));
     assert_eq!(&bytes[..5], [0, 5, 0x01, 0x00, 0x04]);
     assert_eq!(bytes[0x10004], 1);
 }
@@ -108,7 +108,7 @@ fn share() {
     ok!(graph.link(Size::Two, parents[1]));
     ok!(graph.link(Size::Two, other));
     let root = ok!(graph.close());
-    assert_eq!(ok!(graph.finish(root)), [0, 7, 0, 7, 0, 6, 2, 2, 0, 3, 1]);
+    assert_eq!(ok!(graph.build(root)), [0, 7, 0, 7, 0, 6, 2, 2, 0, 3, 1]);
 }
 
 #[test]
@@ -121,5 +121,5 @@ fn skip() {
     ok!(graph.give(&2u8));
     ok!(graph.give(&0u16));
     let root = ok!(graph.close());
-    assert_eq!(ok!(graph.finish(root)), [2, 0, 0]);
+    assert_eq!(ok!(graph.build(root)), [2, 0, 0]);
 }

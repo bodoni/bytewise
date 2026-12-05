@@ -8,7 +8,9 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::Result;
+use layout::Layout;
 
+mod layout;
 mod order;
 
 #[cfg(test)]
@@ -44,7 +46,7 @@ struct Link {
     target: Index,
 }
 
-#[derive(Debug, Default, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 struct Object {
     bytes: Vec<u8>,
     links: Vec<Link>,
@@ -103,39 +105,24 @@ impl Graph {
     }
 
     /// Return the bytes of an object followed by the objects it refers to, directly or not.
-    pub fn finish(self, root: Index) -> Result<Vec<u8>> {
+    pub fn build(self, root: Index) -> Result<Vec<u8>> {
         if !self.stack.is_empty() {
-            raise!("found open objects when finishing a graph");
+            raise!("found open objects when building a graph");
         }
         if root.0 >= self.objects.len() {
-            raise!("found no object to finish a graph with");
+            raise!("found no object to build a graph from");
         }
-        let order = order::order(&self.objects, root);
-        let mut positions = vec![0; self.objects.len()];
-        let mut size = 0;
-        for index in order.iter().copied() {
-            positions[index] = size;
-            size += self.objects[index].bytes.len();
-        }
-        let mut bytes = Vec::with_capacity(size);
-        for index in order.iter().copied() {
-            let start = bytes.len();
-            bytes.extend_from_slice(&self.objects[index].bytes);
-            for link in self.objects[index].links.iter() {
-                let offset = match positions[link.target.0].checked_sub(positions[index]) {
-                    Some(value) => value as u64,
-                    _ => raise!("found an object placed before the object referring to it"),
-                };
-                let count = link.size.count();
-                if offset >> (8 * count) > 0 {
-                    raise!("found an offset that does not fit into {count} bytes ({offset})");
-                }
-                let position = start + link.position;
-                bytes[position..(position + count)]
-                    .copy_from_slice(&offset.to_be_bytes()[(8 - count)..]);
+        // Offsets that do not fit are dealt with one at a time by attaching their targets to the
+        // objects holding them, which brings them as close as possible.
+        let mut layout = Layout::new(self.objects, root);
+        loop {
+            let order = order::order(&layout);
+            let positions = layout.place(&order);
+            match layout.overflow(&order, &positions) {
+                Some((object, link)) => layout.attach(object, link)?,
+                _ => return Ok(layout.write(&order, &positions)),
             }
         }
-        Ok(bytes)
     }
 
     fn current(&mut self) -> Result<&mut Object> {
