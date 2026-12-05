@@ -263,7 +263,7 @@ macro_rules! dereference {
 #[macro_export]
 macro_rules! error {
     (@context $error:ident, $($argument:tt)*) => ({
-        let kind = $error.kind();
+        let kind = std::io::Error::kind(&$error);
         Err(
             std::io::Error::new(
                 kind,
