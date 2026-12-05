@@ -65,9 +65,9 @@ pub trait Read: std::io::Read + std::io::Seek + Sized {
     }
 
     /// Call a function and return to the current position.
-    fn stay<F, T>(&mut self, mut body: F) -> Result<T>
+    fn stay<F, T>(&mut self, body: F) -> Result<T>
     where
-        F: FnMut(&mut Self) -> Result<T>,
+        F: FnOnce(&mut Self) -> Result<T>,
     {
         let position = self.position()?;
         let result = body(self);

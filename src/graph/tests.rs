@@ -90,8 +90,8 @@ fn overflow() {
 #[test]
 fn read() {
     let mut tape = Cursor::new(vec![1, 2, 3, 4, 5]);
-    assert_eq!(ok!(u16::read(&mut tape, 42)), 0x0102);
-    assert_eq!(ok!(<[u8; 3]>::read(&mut tape, 42)), [3, 4, 5]);
+    assert_eq!(ok!(u16::read(&mut tape, 42, ())), 0x0102);
+    assert_eq!(ok!(<[u8; 3]>::read(&mut tape, 42, ())), [3, 4, 5]);
 }
 
 #[test]

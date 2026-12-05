@@ -59,6 +59,22 @@ table! {
 }
 
 table! {
+    @given |flags: u8|
+    pub Conditional {
+        first  (u16) @if |_| flags & 1 > 0,
+        second (u16) @if |_| flags & 2 > 0,
+    }
+}
+
+table! {
+    pub Given {
+        flags (u8                ),
+        count (u16               ),
+        sets  (Vec<Offset16<Set>>) [count] @given |this| this.flags,
+    }
+}
+
+table! {
     pub Header {
         tag    (u16             ),
         record (Offset16<Record>),
@@ -89,11 +105,30 @@ table! {
 }
 
 table! {
+    @given |flags: u8|
+    pub Set {
+        count  (u16       ),
+        values (Vec<Value>) [count] @given |_| flags,
+    }
+}
+
+table! {
+    pub Versioned {
+        version (u16),
+        extra   (u16) @if |this| this.version >= 2,
+        last    (u8 ),
+    }
+}
+
+table! {
     pub Small {
         count  (u8     ),
         values (Vec<u8>) [count],
     }
 }
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Value(Option<u16>);
 
 #[test]
 fn closures() {
@@ -102,6 +137,27 @@ fn closures() {
     let table = ok!(Closures::read(&mut tape));
     assert_eq!(table.values, [5, 6]);
     assert_eq!(table.base, 1);
+}
+
+#[test]
+fn condition() {
+    let table = ok!(Versioned::read(&mut Cursor::new(vec![0, 1, 7])));
+    assert_eq!((table.version, table.extra, table.last), (1, 0, 7));
+    let table = ok!(Versioned::read(&mut Cursor::new(vec![0, 2, 0, 5, 7])));
+    assert_eq!((table.version, table.extra, table.last), (2, 5, 7));
+    assert_eq!(ok!(table.to_bytes()), [0, 2, 0, 5, 7]);
+    let table = Versioned {
+        version: 1,
+        extra: 5,
+        last: 7,
+    };
+    assert_eq!(ok!(table.to_bytes()), [0, 1, 7]);
+
+    let table: Conditional = ok!(crate::graph::Read::read(&mut Cursor::new(vec![0, 2]), 0, 2));
+    assert_eq!((table.first, table.second), (0, 2));
+    assert_eq!(ok!(crate::graph::Write::to_bytes(&table, 2)), [0, 2]);
+    assert_eq!(ok!(crate::graph::Write::to_bytes(&table, 3)), [0, 0, 0, 2]);
+    assert_eq!(ok!(crate::graph::Write::to_bytes(&table, 0)), []);
 }
 
 #[test]
@@ -142,6 +198,36 @@ fn error() {
         source.downcast_ref::<std::io::Error>().unwrap().kind(),
         ErrorKind::UnexpectedEof,
     );
+}
+
+#[test]
+fn given() {
+    let set = Offset16(Set {
+        count: 0,
+        values: vec![Value(Some(7))],
+    });
+    let table = Given {
+        flags: 1,
+        count: 0,
+        sets: vec![set.clone(), set],
+    };
+    let bytes = ok!(table.to_bytes());
+    assert_eq!(bytes, [1, 0, 2, 0, 7, 0, 7, 0, 1, 0, 7]);
+    let table = ok!(Given::read(&mut Cursor::new(bytes)));
+    assert_eq!(table.sets[1].values, [Value(Some(7))]);
+
+    let table = Given {
+        flags: 0,
+        count: 0,
+        sets: vec![Offset16(Set {
+            count: 0,
+            values: vec![Value(None)],
+        })],
+    };
+    let bytes = ok!(table.to_bytes());
+    assert_eq!(bytes, [0, 0, 1, 0, 5, 0, 1]);
+    let table = ok!(Given::read(&mut Cursor::new(bytes)));
+    assert_eq!(table.sets[0].values, [Value(None)]);
 }
 
 #[test]
@@ -218,4 +304,23 @@ fn write() {
     let table = ok!(List::read(&mut Cursor::new(bytes)));
     assert_eq!(table.count, 3);
     assert_eq!(table.headers[2].record.value, 0x0102);
+}
+
+impl crate::graph::Read<u8> for Value {
+    fn read<T: crate::tape::Read>(tape: &mut T, _: u64, flags: u8) -> crate::Result<Self> {
+        Ok(Self(if flags & 1 > 0 {
+            Some(tape.take()?)
+        } else {
+            None
+        }))
+    }
+}
+
+impl crate::graph::Write<u8> for Value {
+    fn write(&self, graph: &mut crate::graph::Graph, flags: u8) -> crate::Result<()> {
+        if flags & 1 > 0 {
+            graph.give(&self.0.unwrap_or(0))?;
+        }
+        Ok(())
+    }
 }

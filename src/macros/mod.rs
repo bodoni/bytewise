@@ -373,7 +373,7 @@ macro_rules! graph {
     (@read $($type:ty),+ $(,)?) => ($(
         impl $crate::graph::Read for $type {
             #[inline]
-            fn read<T: $crate::tape::Read>(tape: &mut T, _: u64) -> $crate::Result<Self> {
+            fn read<T: $crate::tape::Read>(tape: &mut T, _: u64, _: ()) -> $crate::Result<Self> {
                 tape.take()
             }
         }
@@ -381,7 +381,7 @@ macro_rules! graph {
     (@write $($type:ty),+ $(,)?) => ($(
         impl $crate::graph::Write for $type {
             #[inline]
-            fn write(&self, graph: &mut $crate::graph::Graph) -> $crate::Result<()> {
+            fn write(&self, graph: &mut $crate::graph::Graph, _: ()) -> $crate::Result<()> {
                 graph.give(self)
             }
         }
@@ -404,32 +404,45 @@ macro_rules! raise {
 /// and `@define` to being defined. Fields are read and written in order. A field followed by
 /// `[count]` is an array whose length is given by the field `count`, which is written as the
 /// length of the array. A field followed by `= { value }` is a constant checked when read. A field
-/// followed by a closure is read via the closure, which receives the table read so far, the tape,
-/// and optionally the base, and is written as it is, so tables whose closures do not mirror
-/// writing are to be marked `@read`. Likewise, offsets stored as integers rather than via the
-/// types in `offset` are written as they are, which leaves them stale once the layout changes, so
-/// tables with such fields are to be marked `@read` too.
+/// followed by `@given |this| parameter` is read and written given a parameter, computed from the
+/// table read so far or being written. A field followed by `@if |this| condition` is read and
+/// written only if the condition holds and takes its default value otherwise, where the condition
+/// is evaluated on the table read so far or being written; a field takes at most one of `@given`
+/// and `@if`. A table preceded by `@given |name: Type|` is itself read and written given a
+/// parameter, which its fields can refer to by the name. A field followed by a closure is read via
+/// the closure, which receives the table read so far, the tape, and optionally the base, and is
+/// written as it is, so tables whose closures do not mirror writing are to be marked `@read`.
+/// Likewise, offsets stored as integers rather than via the types in `offset` are written as they
+/// are, which leaves them stale once the layout changes, so tables with such fields are to be
+/// marked `@read` too.
 #[macro_export]
 macro_rules! table {
-    ($(#[$attribute:meta])* pub $name:ident {
-        $(
-            $field:ident ($($type:tt)+) $([$count:ident])? $(= $value:block)?
-            $(|$($argument:tt),+| $body:block)?,
-        )*
-    }) => (
+    (
+        $(@given |$parameter:ident: $parameter_type:ty|)?
+        $(#[$attribute:meta])* pub $name:ident {
+            $(
+                $field:ident ($($type:tt)+) $([$count:ident])? $(= $value:block)?
+                $(|$($closure:tt),+| $body:block)?
+                $(@$keyword:ident |$binding:tt| $expression:expr)?,
+            )*
+        }
+    ) => (
         $crate::table! {
             @define
             $(#[$attribute])* pub $name { $($field ($($type)+),)* }
         }
         $crate::table! {
-            @internal @read
+            @internal @read [$(|$parameter: $parameter_type|)?]
             pub $name {
-                $($field ($($type)+) [$($count)?] [$($value)?] $(|$($argument),+| $body)?,)*
+                $(
+                    $field ($($type)+) [$($count)?] [$($value)?]
+                    [$($keyword |$binding| $expression)?] $(|$($closure),+| $body)?,
+                )*
             }
         }
         $crate::table! {
-            @internal @write
-            pub $name { $($field [$($count)?],)* }
+            @internal @write [$(|$parameter: $parameter_type|)?]
+            pub $name { $($field [$($count)?] [$($keyword |$binding| $expression)?],)* }
         }
     );
     (@define $(#[$attribute:meta])* pub $name:ident { $($field:ident ($type:ty),)* }) => (
@@ -437,40 +450,36 @@ macro_rules! table {
         #[derive(Clone, Debug, Default)]
         pub struct $name { $(pub $field: $type,)* }
     );
-    (@read $(#[$attribute:meta])* pub $name:ident {
-        $(
-            $field:ident ($($type:tt)+) $([$count:ident])? $(= $value:block)?
-            $(|$($argument:tt),+| $body:block)?,
-        )*
-    }) => (
+    (
+        @read
+        $(@given |$parameter:ident: $parameter_type:ty|)?
+        $(#[$attribute:meta])* pub $name:ident {
+            $(
+                $field:ident ($($type:tt)+) $([$count:ident])? $(= $value:block)?
+                $(|$($closure:tt),+| $body:block)?
+                $(@$keyword:ident |$binding:tt| $expression:expr)?,
+            )*
+        }
+    ) => (
         $crate::table! {
             @define
             $(#[$attribute])* pub $name { $($field ($($type)+),)* }
         }
         $crate::table! {
-            @internal @read
+            @internal @read [$(|$parameter: $parameter_type|)?]
             pub $name {
-                $($field ($($type)+) [$($count)?] [$($value)?] $(|$($argument),+| $body)?,)*
+                $(
+                    $field ($($type)+) [$($count)?] [$($value)?]
+                    [$($keyword |$binding| $expression)?] $(|$($closure),+| $body)?,
+                )*
             }
         }
     );
 
-    (@internal @read pub $name:ident {
-        $(
-            $field:ident ($type:ty) [$($count:ident)?] [$($value:block)?]
-            $(|$($argument:tt),+| $body:block)?,
-        )*
-    }) => (
+    (@internal @read [] pub $name:ident { $($fields:tt)* }) => (
         impl $crate::graph::Read for $name {
-            fn read<T: $crate::tape::Read>(tape: &mut T, base: u64) -> $crate::Result<Self> {
-                let mut table: $name = $name::default();
-                $(
-                    table.$field = $crate::table!(
-                        @internal @take $name, table.$field, tape, base
-                        [$type] [$($count)?] [$($value)?] $(|$($argument),+| $body)?
-                    );
-                )*
-                Ok(table)
+            fn read<T: $crate::tape::Read>(tape: &mut T, base: u64, _: ()) -> $crate::Result<Self> {
+                $crate::table!(@internal @read @fields $name, tape, base { $($fields)* })
             }
         }
 
@@ -478,16 +487,65 @@ macro_rules! table {
             #[inline]
             fn read<T: $crate::tape::Read>(tape: &mut T) -> $crate::Result<Self> {
                 let base = tape.position()?;
-                $crate::graph::Read::read(tape, base)
+                $crate::graph::Read::read(tape, base, ())
             }
         }
     );
-    (@internal @take $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
-     [$type:ty] [] []) => (
-        $crate::graph::Read::read($tape, $base)?
+    (@internal @read [|$parameter:ident: $parameter_type:ty|]
+     pub $name:ident { $($fields:tt)* }) => (
+        impl $crate::graph::Read<$parameter_type> for $name {
+            fn read<T: $crate::tape::Read>(
+                tape: &mut T,
+                base: u64,
+                $parameter: $parameter_type,
+            ) -> $crate::Result<Self> {
+                $crate::table!(@internal @read @fields $name, tape, base { $($fields)* })
+            }
+        }
     );
-    (@internal @take $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
-     [$type:ty] [$count:ident] []) => ({
+    (@internal @read @fields $name:ident, $tape:ident, $base:ident {
+        $(
+            $field:ident ($type:ty) [$($count:ident)?] [$($value:block)?]
+            [$($keyword:ident |$binding:tt| $expression:tt)?] $(|$($closure:tt),+| $body:block)?,
+        )*
+    }) => ({
+        let mut table: $name = $name::default();
+        $(
+            table.$field = $crate::table!(
+                @internal @read @field $name, table.$field, $tape, $base
+                [$type] [$($count)?] [$($value)?] [$($keyword |$binding| $expression)?]
+                $(|$($closure),+| $body)?
+            );
+        )*
+        Ok(table)
+    });
+    (@internal @read @field $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
+     [$type:ty] [$($count:ident)?] [$($value:block)?] [if |$binding:tt| $condition:tt]
+     $(|$($closure:tt),+| $body:block)?) => ({
+        let condition = {
+            let $binding = &$this;
+            $condition
+        };
+        if condition {
+            $crate::table!(
+                @internal @read @field $name, $this.$field, $tape, $base
+                [$type] [$($count)?] [$($value)?] [] $(|$($closure),+| $body)?
+            )
+        } else {
+            Default::default()
+        }
+    });
+    (@internal @read @field $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
+     [$type:ty] [] [] []) => (
+        $crate::graph::Read::read($tape, $base, ())?
+    );
+    (@internal @read @field $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
+     [$type:ty] [] [] [given |$given:tt| $argument:tt]) => ({
+        let $given = &$this;
+        $crate::graph::Read::read($tape, $base, $argument)?
+    });
+    (@internal @read @field $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
+     [$type:ty] [$count:ident] [] [$(given |$given:tt| $argument:tt)?]) => ({
         let count = match usize::try_from($this.$count) {
             Ok(count) => count,
             _ => $crate::raise!(
@@ -499,13 +557,15 @@ macro_rules! table {
         };
         let mut values = Vec::with_capacity(count);
         for _ in 0..count {
-            values.push($crate::graph::Read::read($tape, $base)?);
+            values.push($crate::table!(
+                @internal @read @element $this, $tape, $base [$(given |$given| $argument)?]
+            ));
         }
         values
     });
-    (@internal @take $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
-     [$type:ty] [] [$value:block]) => ({
-        let value: $type = $crate::graph::Read::read($tape, $base)?;
+    (@internal @read @field $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
+     [$type:ty] [] [$value:block] []) => ({
+        let value: $type = $crate::graph::Read::read($tape, $base, ())?;
         if value != $value {
             $crate::raise!(
                 concat!(
@@ -519,8 +579,8 @@ macro_rules! table {
         }
         value
     });
-    (@internal @take $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
-     [$type:ty] [] [] |$this_:tt, $tape_:tt| $body:block) => ({
+    (@internal @read @field $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
+     [$type:ty] [] [] [] |$this_:tt, $tape_:tt| $body:block) => ({
         #[inline]
         fn read<T: $crate::tape::Read>(
             $this_: &$name,
@@ -528,8 +588,8 @@ macro_rules! table {
         ) -> $crate::Result<$type> $body
         read(&$this, $tape)?
     });
-    (@internal @take $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
-     [$type:ty] [] [] |$this_:tt, $tape_:tt, $base_:tt| $body:block) => ({
+    (@internal @read @field $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
+     [$type:ty] [] [] [] |$this_:tt, $tape_:tt, $base_:tt| $body:block) => ({
         #[inline]
         fn read<T: $crate::tape::Read>(
             $this_: &$name,
@@ -538,26 +598,70 @@ macro_rules! table {
         ) -> $crate::Result<$type> $body
         read(&$this, $tape, $base)?
     });
+    (@internal @read @element $this:ident, $tape:ident, $base:ident []) => (
+        $crate::graph::Read::read($tape, $base, ())?
+    );
+    (@internal @read @element $this:ident, $tape:ident, $base:ident
+     [given |$given:tt| $argument:tt]) => ({
+        let $given = &$this;
+        $crate::graph::Read::read($tape, $base, $argument)?
+    });
 
-    (@internal @write pub $name:ident { $($field:ident [$($count:ident)?],)* }) => (
+    (@internal @write [] pub $name:ident { $($fields:tt)* }) => (
         impl $crate::graph::Write for $name {
-            fn write(&self, graph: &mut $crate::graph::Graph) -> $crate::Result<()> {
-                $(let $field = &self.$field;)*
-                $($crate::table!(@internal @count $name, $field [$($count)?]);)*
-                $($crate::graph::Write::write($field, graph)?;)*
-                Ok(())
+            fn write(&self, graph: &mut $crate::graph::Graph, _: ()) -> $crate::Result<()> {
+                $crate::table!(@internal @write @fields $name, self, graph { $($fields)* })
             }
         }
 
         impl $crate::value::Write for $name {
             #[inline]
             fn write<T: $crate::tape::Write>(&self, tape: &mut T) -> $crate::Result<()> {
-                tape.give_bytes(&$crate::graph::Write::to_bytes(self)?)
+                tape.give_bytes(&$crate::graph::Write::to_bytes(self, ())?)
             }
         }
     );
-    (@internal @count $name:ident, $field:ident []) => ();
-    (@internal @count $name:ident, $field:ident [$count:ident]) => (
+    (@internal @write [|$parameter:ident: $parameter_type:ty|]
+     pub $name:ident { $($fields:tt)* }) => (
+        impl $crate::graph::Write<$parameter_type> for $name {
+            fn write(
+                &self,
+                graph: &mut $crate::graph::Graph,
+                $parameter: $parameter_type,
+            ) -> $crate::Result<()> {
+                $crate::table!(@internal @write @fields $name, self, graph { $($fields)* })
+            }
+        }
+    );
+    (@internal @write @fields $name:ident, $this:ident, $graph:ident {
+        $($field:ident [$($count:ident)?] [$($keyword:ident |$binding:tt| $expression:tt)?],)*
+    }) => ({
+        $(let $field = &$this.$field;)*
+        $($crate::table!(@internal @write @count $name, $field [$($count)?]);)*
+        $(
+            $crate::table!(
+                @internal @write @field $this, $graph, $field [$($keyword |$binding| $expression)?]
+            );
+        )*
+        Ok(())
+    });
+    (@internal @write @field $this:ident, $graph:ident, $field:ident []) => (
+        $crate::graph::Write::write($field, $graph, ())?;
+    );
+    (@internal @write @field $this:ident, $graph:ident, $field:ident
+     [given |$given:tt| $argument:tt]) => ({
+        let $given = $this;
+        $crate::graph::Write::write($field, $graph, $argument)?;
+    });
+    (@internal @write @field $this:ident, $graph:ident, $field:ident
+     [if |$binding:tt| $condition:tt]) => ({
+        let $binding = $this;
+        if $condition {
+            $crate::graph::Write::write($field, $graph, ())?;
+        }
+    });
+    (@internal @write @count $name:ident, $field:ident []) => ();
+    (@internal @write @count $name:ident, $field:ident [$count:ident]) => (
         let $count = &{
             #[inline]
             fn convert<T: TryFrom<usize>>(_: &T, value: usize) -> Option<T> {

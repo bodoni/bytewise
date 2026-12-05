@@ -43,22 +43,27 @@ pub enum Size {
 ///
 /// The base is the position of the object, which the offsets of the value are relative to. Values
 /// held inline share the base of the object holding them, whereas values referred to via offsets
-/// are objects of their own.
-pub trait Read: Sized {
-    /// Read a value given the base.
-    fn read<T: crate::tape::Read>(tape: &mut T, base: u64) -> Result<Self>;
+/// are objects of their own. The parameter conveys the context the value depends on, such as flags
+/// held by the object holding it, and is `()` for values that depend on none.
+pub trait Read<T = ()>: Sized {
+    /// Read a value given the base and the parameter.
+    fn read<U: crate::tape::Read>(tape: &mut U, base: u64, parameter: T) -> Result<Self>;
 }
 
 /// A type that can be written into a graph.
-pub trait Write {
-    /// Write the value into the current object, together with the objects it refers to.
-    fn write(&self, graph: &mut Graph) -> Result<()>;
+///
+/// The parameter conveys the context the value depends on, as with reading.
+pub trait Write<T = ()> {
+    /// Write the value into the current object, together with the objects it refers to, given
+    /// the parameter.
+    fn write(&self, graph: &mut Graph, parameter: T) -> Result<()>;
 
-    /// Write the value, together with the objects it refers to, into a vector.
-    fn to_bytes(&self) -> Result<Vec<u8>> {
+    /// Write the value, together with the objects it refers to, into a vector given the
+    /// parameter.
+    fn to_bytes(&self, parameter: T) -> Result<Vec<u8>> {
         let mut graph = Graph::default();
         graph.open();
-        graph.put(self)?;
+        graph.put_given(self, parameter)?;
         let root = graph.close()?;
         graph.build(root)
     }
@@ -93,7 +98,14 @@ impl Graph {
     /// Write a value into the current object, together with the objects it refers to.
     #[inline]
     pub fn put<T: Write + ?Sized>(&mut self, value: &T) -> Result<()> {
-        value.write(self)
+        value.write(self, ())
+    }
+
+    /// Write a value into the current object, together with the objects it refers to, given a
+    /// parameter.
+    #[inline]
+    pub fn put_given<T: Write<U> + ?Sized, U>(&mut self, value: &T, parameter: U) -> Result<()> {
+        value.write(self, parameter)
     }
 
     /// Write an offset to a closed object into the current object.
@@ -175,19 +187,19 @@ impl Size {
     }
 }
 
-impl<T: Write> Write for [T] {
-    fn write(&self, graph: &mut Graph) -> Result<()> {
+impl<T: Write<U>, U: Clone> Write<U> for [T] {
+    fn write(&self, graph: &mut Graph, parameter: U) -> Result<()> {
         for value in self.iter() {
-            value.write(graph)?;
+            value.write(graph, parameter.clone())?;
         }
         Ok(())
     }
 }
 
-impl<T: Write> Write for Vec<T> {
+impl<T: Write<U>, U: Clone> Write<U> for Vec<T> {
     #[inline]
-    fn write(&self, graph: &mut Graph) -> Result<()> {
-        self.as_slice().write(graph)
+    fn write(&self, graph: &mut Graph, parameter: U) -> Result<()> {
+        self.as_slice().write(graph, parameter)
     }
 }
 
