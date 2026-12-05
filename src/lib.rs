@@ -20,7 +20,7 @@ pub type Error = std::io::Error;
 ///
 /// The error is displayed via its description, and the other error is available as its source.
 #[derive(Debug)]
-pub struct ErrorWithSource {
+pub struct ContextError {
     pub description: String,
     pub source: Error,
 }
@@ -28,13 +28,13 @@ pub struct ErrorWithSource {
 /// A result.
 pub type Result<T> = std::io::Result<T>;
 
-impl std::fmt::Display for ErrorWithSource {
+impl std::fmt::Display for ContextError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.description)
     }
 }
 
-impl std::error::Error for ErrorWithSource {
+impl std::error::Error for ContextError {
     #[inline]
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(&self.source)
