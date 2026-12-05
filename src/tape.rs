@@ -16,6 +16,48 @@ pub trait Read: std::io::Read + std::io::Seek + Sized {
         crate::walue::Read::read(self, parameter)
     }
 
+    /// Read a value at an offset from a position.
+    #[inline]
+    fn jump_take<T, U>(&mut self, position: u64, offset: U) -> Result<T>
+    where
+        T: crate::value::Read,
+        U: TryInto<u64>,
+    {
+        self.jump(add(position, offset)?)?;
+        self.take()
+    }
+
+    /// Read a value given a parameter at an offset from a position.
+    #[inline]
+    fn jump_take_given<'l, T, U>(
+        &mut self,
+        position: u64,
+        offset: U,
+        parameter: T::Parameter,
+    ) -> Result<T>
+    where
+        T: crate::walue::Read<'l>,
+        U: TryInto<u64>,
+    {
+        self.jump(add(position, offset)?)?;
+        self.take_given(parameter)
+    }
+
+    /// Read a value at an offset from a position unless the offset is zero.
+    #[inline]
+    fn jump_take_maybe<T, U>(&mut self, position: u64, offset: U) -> Result<Option<T>>
+    where
+        T: crate::value::Read,
+        U: TryInto<u64>,
+    {
+        let position = match add(position, offset)? {
+            value if value == position => return Ok(None),
+            value => value,
+        };
+        self.jump(position)?;
+        self.take().map(Some)
+    }
+
     #[doc(hidden)]
     #[inline]
     fn jump(&mut self, position: u64) -> Result<u64> {
@@ -72,3 +114,47 @@ pub trait Write: std::io::Write + Sized {
 impl<T: std::io::Read + std::io::Seek> Read for T {}
 
 impl<T: std::io::Write> Write for T {}
+
+// Return a position shifted by an offset, failing if the offset is negative or too large.
+fn add<T: TryInto<u64>>(position: u64, offset: T) -> Result<u64> {
+    match offset
+        .try_into()
+        .ok()
+        .and_then(|offset| position.checked_add(offset))
+    {
+        Some(value) => Ok(value),
+        _ => raise!("found a malformed offset"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::Read;
+
+    macro_rules! ok(($result:expr) => ($result.unwrap()));
+
+    #[test]
+    fn jump_take() {
+        let mut tape = Cursor::new(vec![0xff, 0, 1, 2, 3]);
+        assert_eq!(ok!(tape.jump_take::<u16, _>(1, 1u16)), 0x0102);
+        assert_eq!(ok!(tape.jump_take::<u8, _>(1, 2usize)), 2);
+        assert!(tape.jump_take::<u8, _>(1, -1i32).is_err());
+        assert!(tape.jump_take::<u8, _>(u64::MAX, 1u8).is_err());
+    }
+
+    #[test]
+    fn jump_take_given() {
+        let mut tape = Cursor::new(vec![0xff, 0, 1, 2, 3]);
+        let values: Vec<u8> = ok!(tape.jump_take_given(1, 1u32, 3));
+        assert_eq!(values, [1, 2, 3]);
+    }
+
+    #[test]
+    fn jump_take_maybe() {
+        let mut tape = Cursor::new(vec![0xff, 0, 1, 2, 3]);
+        assert_eq!(ok!(tape.jump_take_maybe::<u8, _>(1, 0u16)), None);
+        assert_eq!(ok!(tape.jump_take_maybe::<u8, _>(1, 1u16)), Some(1));
+    }
+}
