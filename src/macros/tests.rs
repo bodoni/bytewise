@@ -7,27 +7,27 @@ use crate::value::{Read as _, Write as _};
 macro_rules! ok(($result:expr) => ($result.unwrap()));
 
 choices! {
-    pub Open(u8) {
+    pub enum Open(u8) {
         1 => One,
         _ => Other,
     }
 }
 
 choices! {
-    pub Closed(u8) {
+    pub enum Closed(u8) {
         1 => One,
         2 => Two,
     }
 }
 
 choices! {
-    pub Named(u8) {
+    pub enum Named(u8) {
         1 => One("one"),
     }
 }
 
 flags! {
-    pub Flags(u8) {
+    pub struct Flags(u8) {
         0b0000_0001 => is_set,
         0b1111_1110 => is_invalid,
     }
@@ -35,95 +35,104 @@ flags! {
 
 flags! {
     @define
-    pub LenientFlags(u8) {
+    pub struct LenientFlags(u8) {
         0b0000_0001 => is_set,
         0b1111_1110 => is_invalid,
     }
 }
 
-flags!(@read @lenient pub LenientFlags(u8));
+flags!(@read @lenient pub struct LenientFlags(u8));
 
 table! {
     @read
-    pub Closures {
-        count (u16),
+    pub struct Closures {
+        count: u16,
 
-        values (Vec<u8>) |this, tape| {
+        values: Vec<u8> |this, tape| {
             tape.take_given(this.count as usize)
         },
 
-        base (u64) |_, _, base| {
+        base: u64 |_, _, base| {
             Ok(base)
         },
     }
 }
 
 table! {
-    @given |flags: u8|
-    pub Conditional {
-        first  (u16) @if |_| flags & 1 > 0,
-        second (u16) @if |_| flags & 2 > 0,
+    #[given(flags: u8)]
+    pub struct Conditional {
+        #[if(|_| flags & 1 > 0)]
+        first: u16,
+        #[if(|_| flags & 2 > 0)]
+        second: u16,
     }
 }
 
 table! {
-    pub Given {
-        flags (u8                ),
-        count (u16               ),
-        sets  (Vec<Offset16<Set>>) [count] @given |this| this.flags,
+    pub struct Given {
+        flags: u8,
+        count: u16,
+        #[count(count)]
+        #[given(|this| this.flags)]
+        sets: Vec<Offset16<Set>>,
     }
 }
 
 table! {
-    pub Header {
-        tag    (u16             ),
-        record (Offset16<Record>),
+    pub struct Header {
+        tag: u16,
+        record: Offset16<Record>,
     }
 }
 
 table! {
-    pub List {
-        version (u16        ) = { 1 },
-        count   (u16        ),
-        headers (Vec<Header>) [count],
+    pub struct List {
+        version: u16 = 1,
+        count: u16,
+        #[count(count)]
+        headers: Vec<Header>,
     }
 }
 
 table! {
-    pub Record {
-        value (u16),
+    pub struct Record {
+        value: u16,
     }
 }
 
 table! {
-    pub Kinds {
-        open   (Open  ),
-        closed (Closed),
-        named  (Named ),
-        flags  (Flags ),
+    pub struct Kinds {
+        open: Open,
+        closed: Closed,
+        named: Named,
+        flags: Flags,
     }
 }
 
 table! {
-    @given |flags: u8|
-    pub Set {
-        count  (u16       ),
-        values (Vec<Value>) [count] @given |_| flags,
+    #[given(flags: u8)]
+    pub struct Set {
+        count: u16,
+        #[count(count)]
+        #[given(|_| flags)]
+        values: Vec<Value>,
     }
 }
 
 table! {
-    pub Versioned {
-        version (u16),
-        extra   (u16) @if |this| this.version >= 2,
-        last    (u8 ),
+    pub struct Versioned {
+        version: u16,
+        #[if(|this| this.version >= 2)]
+        extra: u16,
+        last: u8,
     }
 }
 
 table! {
-    pub Small {
-        count  (u8     ),
-        values (Vec<u8>) [count],
+    pub struct Small {
+        count: u8,
+        #[count(count)]
+        values: Vec<u8>,
     }
 }
 

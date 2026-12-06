@@ -1,13 +1,13 @@
 /// Implement choices.
 #[macro_export]
 macro_rules! choices {
-    ($(#[$attribute:meta])* pub $name:ident($type:ty) {
+    ($(#[$attribute:meta])* $visibility:vis enum $name:ident($type:ty) {
         $($value:literal => $variant:ident,)*
         _ => $other:ident,
     }) => (
         $(#[$attribute])*
         #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-        pub enum $name {
+        $visibility enum $name {
             #[default]
             $($variant,)*
             $other($type),
@@ -52,12 +52,12 @@ macro_rules! choices {
 
         $crate::graph! { $name }
     );
-    ($(#[$attribute:meta])* pub $name:ident($type:ty) {
+    ($(#[$attribute:meta])* $visibility:vis enum $name:ident($type:ty) {
         $($value:expr => $variant:ident,)*
     }) => (
         $(#[$attribute])*
         #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-        pub enum $name {
+        $visibility enum $name {
             #[default]
             $($variant = $value,)*
         }
@@ -115,12 +115,12 @@ macro_rules! choices {
 
         $crate::graph! { $name }
     );
-    ($(#[$attribute:meta])* pub $name:ident($type:ty) {
+    ($(#[$attribute:meta])* $visibility:vis enum $name:ident($type:ty) {
         $($value:expr => $variant:ident($string:expr),)*
     }) => (
         $(#[$attribute])*
         #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-        pub enum $name {
+        $visibility enum $name {
             #[default]
             $($variant = $value,)*
         }
@@ -282,19 +282,22 @@ macro_rules! error {
 /// Implement flags.
 #[macro_export]
 macro_rules! flags {
-    ($(#[$attribute:meta])* pub $name:ident($type:ty) {
+    ($(#[$attribute:meta])* $visibility:vis struct $name:ident($type:ty) {
         $($value:expr => $variant:ident,)*
     }) => (
-        $crate::flags!(@define $(#[$attribute])* pub $name($type) { $($value => $variant,)* });
-        $crate::flags!(@read pub $name($type));
-        $crate::flags!(@write pub $name($type));
+        $crate::flags! {
+            @define
+            $(#[$attribute])* $visibility struct $name($type) { $($value => $variant,)* }
+        }
+        $crate::flags!(@read $visibility struct $name($type));
+        $crate::flags!(@write $visibility struct $name($type));
     );
-    (@define $(#[$attribute:meta])* pub $name:ident($type:ty) {
+    (@define $(#[$attribute:meta])* $visibility:vis struct $name:ident($type:ty) {
         $($value:expr => $variant:ident,)*
     }) => (
         $(#[$attribute])*
         #[derive(Clone, Copy, Default, Eq, PartialEq)]
-        pub struct $name(pub $type);
+        $visibility struct $name(pub $type);
 
         impl $name {
             $(
@@ -325,7 +328,7 @@ macro_rules! flags {
             }
         }
     );
-    (@read pub $name:ident($type:ty)) => (
+    (@read $visibility:vis struct $name:ident($type:ty)) => (
         impl $crate::value::Read for $name {
             fn read<T: $crate::tape::Read>(tape: &mut T) -> $crate::Result<Self> {
                 let value = $name(tape.take::<$type>()?);
@@ -345,7 +348,7 @@ macro_rules! flags {
 
         $crate::graph! { @read $name }
     );
-    (@read @lenient pub $name:ident($type:ty)) => (
+    (@read @lenient $visibility:vis struct $name:ident($type:ty)) => (
         impl $crate::value::Read for $name {
             #[inline]
             fn read<T: $crate::tape::Read>(tape: &mut T) -> $crate::Result<Self> {
@@ -355,7 +358,7 @@ macro_rules! flags {
 
         $crate::graph! { @read $name }
     );
-    (@write pub $name:ident($type:ty)) => (
+    (@write $visibility:vis struct $name:ident($type:ty)) => (
         impl $crate::value::Write for $name {
             #[inline]
             fn write<T: $crate::tape::Write>(&self, tape: &mut T) -> $crate::Result<()> {
@@ -401,82 +404,106 @@ macro_rules! raise {
 /// Implement a table.
 ///
 /// A table is defined, read, and written by default; `@read` limits it to being defined and read,
-/// and `@define` to being defined. Fields are read and written in order. A field followed by
-/// `[count]` is an array whose length is given by the field `count`, which is written as the
-/// length of the array. A field followed by `= { value }` is a constant checked when read. A field
-/// followed by `@given |this| parameter` is read and written given a parameter, computed from the
-/// table read so far or being written. A field followed by `@if |this| condition` is read and
-/// written only if the condition holds and takes its default value otherwise, where the condition
-/// is evaluated on the table read so far or being written; a field takes at most one of `@given`
-/// and `@if`. A table preceded by `@given |name: Type|` is itself read and written given a
-/// parameter, which its fields can refer to by the name. A field followed by a closure is read via
-/// the closure, which receives the table read so far, the tape, and optionally the base, and is
-/// written as it is, so tables whose closures do not mirror writing are to be marked `@read`.
-/// Likewise, offsets stored as integers rather than via the types in `offset` are written as they
-/// are, which leaves them stale once the layout changes, so tables with such fields are to be
-/// marked `@read` too.
+/// and `@define` to being defined. Fields are read and written in order. A field annotated with
+/// `#[count(count)]` is an array whose length is given by the field `count`, which is written as
+/// the length of the array. A field followed by `= value` is a constant checked when read. A field
+/// annotated with `#[given(|this| parameter)]` is read and written given a parameter, computed from
+/// the table read so far or being written. A field annotated with `#[if(|this| condition)]` is read
+/// and written only if the condition holds and takes its default value otherwise, where the
+/// condition is evaluated on the table read so far or being written; a field takes at most one of
+/// `given` and `if`, and the annotations go in the order `count`, `given`, and `if`. A table
+/// annotated with `#[given(name: Type)]`, which is to come before its other attributes, is itself
+/// read and written given a parameter, which its fields can refer to by the name. A field followed
+/// by a closure is read via the closure, which receives the table read so far, the tape, and
+/// optionally the base, and is written as it is, so tables whose closures do not mirror writing are
+/// to be marked `@read`. Likewise, offsets stored as integers rather than via the types in `offset`
+/// are written as they are, which leaves them stale once the layout changes, so tables with such
+/// fields are to be marked `@read` too.
 #[macro_export]
 macro_rules! table {
     (
-        $(@given |$parameter:ident: $parameter_type:ty|)?
-        $(#[$attribute:meta])* pub $name:ident {
-            $(
-                $field:ident ($($type:tt)+) $([$count:ident])? $(= $value:block)?
-                $(|$($closure:tt),+| $body:block)?
-                $(@$keyword:ident |$binding:tt| $expression:expr)?,
-            )*
-        }
+        @define
+        $(#[$attribute:meta])* $visibility:vis struct $name:ident { $($fields:tt)* }
     ) => (
         $crate::table! {
-            @define
-            $(#[$attribute])* pub $name { $($field ($($type)+),)* }
+            @internal @parse [define] [] [$(#[$attribute])*] [$visibility] $name { $($fields)* }
         }
-        $crate::table! {
-            @internal @read [$(|$parameter: $parameter_type|)?]
-            pub $name {
-                $(
-                    $field ($($type)+) [$($count)?] [$($value)?]
-                    [$($keyword |$binding| $expression)?] $(|$($closure),+| $body)?,
-                )*
-            }
-        }
-        $crate::table! {
-            @internal @write [$(|$parameter: $parameter_type|)?]
-            pub $name { $($field [$($count)?] [$($keyword |$binding| $expression)?],)* }
-        }
-    );
-    (@define $(#[$attribute:meta])* pub $name:ident { $($field:ident ($type:ty),)* }) => (
-        $(#[$attribute])*
-        #[derive(Clone, Debug, Default)]
-        pub struct $name { $(pub $field: $type,)* }
     );
     (
         @read
-        $(@given |$parameter:ident: $parameter_type:ty|)?
-        $(#[$attribute:meta])* pub $name:ident {
-            $(
-                $field:ident ($($type:tt)+) $([$count:ident])? $(= $value:block)?
-                $(|$($closure:tt),+| $body:block)?
-                $(@$keyword:ident |$binding:tt| $expression:expr)?,
-            )*
-        }
+        #[given($parameter:ident: $parameter_type:ty)]
+        $(#[$attribute:meta])* $visibility:vis struct $name:ident { $($fields:tt)* }
     ) => (
         $crate::table! {
-            @define
-            $(#[$attribute])* pub $name { $($field ($($type)+),)* }
+            @internal @parse [define read] [|$parameter: $parameter_type|]
+            [$(#[$attribute])*] [$visibility] $name { $($fields)* }
         }
+    );
+    (
+        @read
+        $(#[$attribute:meta])* $visibility:vis struct $name:ident { $($fields:tt)* }
+    ) => (
         $crate::table! {
-            @internal @read [$(|$parameter: $parameter_type|)?]
-            pub $name {
-                $(
-                    $field ($($type)+) [$($count)?] [$($value)?]
-                    [$($keyword |$binding| $expression)?] $(|$($closure),+| $body)?,
-                )*
-            }
+            @internal @parse [define read] []
+            [$(#[$attribute])*] [$visibility] $name { $($fields)* }
+        }
+    );
+    (
+        #[given($parameter:ident: $parameter_type:ty)]
+        $(#[$attribute:meta])* $visibility:vis struct $name:ident { $($fields:tt)* }
+    ) => (
+        $crate::table! {
+            @internal @parse [define read write] [|$parameter: $parameter_type|]
+            [$(#[$attribute])*] [$visibility] $name { $($fields)* }
+        }
+    );
+    (
+        $(#[$attribute:meta])* $visibility:vis struct $name:ident { $($fields:tt)* }
+    ) => (
+        $crate::table! {
+            @internal @parse [define read write] []
+            [$(#[$attribute])*] [$visibility] $name { $($fields)* }
         }
     );
 
-    (@internal @read [] pub $name:ident { $($fields:tt)* }) => (
+    (@internal @parse [$($mode:ident)*] $parameter:tt $attributes:tt $visibility:tt $name:ident {
+        $(
+            $(#[count($count:ident)])?
+            $(#[given(|$given:tt| $argument:expr)])?
+            $(#[if(|$binding:tt| $condition:expr)])?
+            $field:ident: $type:ty $(|$($closure:tt),+| $body:block)? $(= $value:expr)?
+        ),* $(,)?
+    }) => (
+        $crate::table! {
+            @internal @emit [$($mode)*] [
+                $parameter $attributes $visibility $name {
+                    $(
+                        $field ($type) [$($count)?] [$($value)?]
+                        [$(given |$given| $argument)? $(if |$binding| $condition)?]
+                        $(|$($closure),+| $body)?,
+                    )*
+                }
+            ]
+        }
+    );
+    (@internal @emit [] $table:tt) => ();
+    (@internal @emit [$mode:ident $($modes:ident)*] $table:tt) => (
+        $crate::table! { @internal @$mode $table }
+        $crate::table! { @internal @emit [$($modes)*] $table }
+    );
+
+    (@internal @define [$parameter:tt [$(#[$attribute:meta])*] [$visibility:vis] $name:ident {
+        $(
+            $field:ident ($type:ty) [$($count:tt)?] [$($value:tt)?] [$($annotation:tt)*]
+            $(|$($closure:tt),+| $body:block)?,
+        )*
+    }]) => (
+        $(#[$attribute])*
+        #[derive(Clone, Debug, Default)]
+        $visibility struct $name { $(pub $field: $type,)* }
+    );
+
+    (@internal @read [[] $attributes:tt $visibility:tt $name:ident { $($fields:tt)* }]) => (
         impl $crate::graph::Read for $name {
             fn read<T: $crate::tape::Read>(tape: &mut T, base: u64, _: ()) -> $crate::Result<Self> {
                 $crate::table!(@internal @read @fields $name, tape, base { $($fields)* })
@@ -491,8 +518,11 @@ macro_rules! table {
             }
         }
     );
-    (@internal @read [|$parameter:ident: $parameter_type:ty|]
-     pub $name:ident { $($fields:tt)* }) => (
+    (@internal @read [
+        [|$parameter:ident: $parameter_type:ty|] $attributes:tt $visibility:tt $name:ident {
+            $($fields:tt)*
+        }
+    ]) => (
         impl $crate::graph::Read<$parameter_type> for $name {
             fn read<T: $crate::tape::Read>(
                 tape: &mut T,
@@ -505,7 +535,7 @@ macro_rules! table {
     );
     (@internal @read @fields $name:ident, $tape:ident, $base:ident {
         $(
-            $field:ident ($type:ty) [$($count:ident)?] [$($value:block)?]
+            $field:ident ($type:ty) [$($count:ident)?] [$($value:expr)?]
             [$($keyword:ident |$binding:tt| $expression:tt)?] $(|$($closure:tt),+| $body:block)?,
         )*
     }) => ({
@@ -520,7 +550,7 @@ macro_rules! table {
         Ok(table)
     });
     (@internal @read @field $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
-     [$type:ty] [$($count:ident)?] [$($value:block)?] [if |$binding:tt| $condition:tt]
+     [$type:ty] [$($count:ident)?] [$($value:expr)?] [if |$binding:tt| $condition:tt]
      $(|$($closure:tt),+| $body:block)?) => ({
         let condition = {
             let $binding = &$this;
@@ -564,7 +594,7 @@ macro_rules! table {
         values
     });
     (@internal @read @field $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
-     [$type:ty] [] [$value:block] []) => ({
+     [$type:ty] [] [$value:expr] []) => ({
         let value: $type = $crate::graph::Read::read($tape, $base, ())?;
         if value != $value {
             $crate::raise!(
@@ -607,7 +637,7 @@ macro_rules! table {
         $crate::graph::Read::read($tape, $base, $argument)?
     });
 
-    (@internal @write [] pub $name:ident { $($fields:tt)* }) => (
+    (@internal @write [[] $attributes:tt $visibility:tt $name:ident { $($fields:tt)* }]) => (
         impl $crate::graph::Write for $name {
             fn write(&self, graph: &mut $crate::graph::Graph, _: ()) -> $crate::Result<()> {
                 $crate::table!(@internal @write @fields $name, self, graph { $($fields)* })
@@ -621,8 +651,11 @@ macro_rules! table {
             }
         }
     );
-    (@internal @write [|$parameter:ident: $parameter_type:ty|]
-     pub $name:ident { $($fields:tt)* }) => (
+    (@internal @write [
+        [|$parameter:ident: $parameter_type:ty|] $attributes:tt $visibility:tt $name:ident {
+            $($fields:tt)*
+        }
+    ]) => (
         impl $crate::graph::Write<$parameter_type> for $name {
             fn write(
                 &self,
@@ -634,7 +667,10 @@ macro_rules! table {
         }
     );
     (@internal @write @fields $name:ident, $this:ident, $graph:ident {
-        $($field:ident [$($count:ident)?] [$($keyword:ident |$binding:tt| $expression:tt)?],)*
+        $(
+            $field:ident ($type:ty) [$($count:ident)?] [$($value:tt)?]
+            [$($keyword:ident |$binding:tt| $expression:tt)?] $(|$($closure:tt),+| $body:block)?,
+        )*
     }) => ({
         $(let $field = &$this.$field;)*
         $($crate::table!(@internal @write @count $name, $field [$($count)?]);)*

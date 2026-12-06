@@ -10,29 +10,30 @@
 //!
 //! bytewise::table! {
 //!     /// A list of records.
-//!     pub List {
-//!         count   (u16        ),
-//!         records (Vec<Record>) [count],
+//!     pub struct List {
+//!         record_count: u16,
+//!         #[count(record_count)]
+//!         records: Vec<Record>,
 //!     }
 //! }
 //!
 //! bytewise::table! {
 //!     /// A record referring to a value.
-//!     pub Record {
-//!         tag   (u16            ),
-//!         value (Offset16<Value>),
+//!     pub struct Record {
+//!         tag: u16,
+//!         value: Offset16<Value>,
 //!     }
 //! }
 //!
 //! bytewise::table! {
 //!     /// A value.
-//!     pub Value {
-//!         data (u32),
+//!     pub struct Value {
+//!         data: u32,
 //!     }
 //! }
 //!
 //! let list = List {
-//!     count: 0,
+//!     record_count: 0,
 //!     records: vec![
 //!         Record { tag: 1, value: Offset16(Value { data: 42 }) },
 //!         Record { tag: 2, value: Offset16(Value { data: 42 }) },
@@ -42,7 +43,7 @@
 //! assert_eq!(bytes, [0, 2, 0, 1, 0, 10, 0, 2, 0, 10, 0, 0, 0, 42]);
 //!
 //! let list = ok!(List::read(&mut std::io::Cursor::new(bytes)));
-//! assert_eq!(list.count, 2);
+//! assert_eq!(list.record_count, 2);
 //! assert_eq!(list.records[1].value.data, 42);
 //! ```
 
