@@ -12,7 +12,9 @@ pub type Result<T> = std::io::Result<T>;
 /// alternate form, `{:#}`, displays the description followed by the other error in the same form.
 #[derive(Debug)]
 pub struct Context {
+    /// The description of the error.
     pub description: String,
+    /// The error that caused it.
     pub source: Error,
 }
 
