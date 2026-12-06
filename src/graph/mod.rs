@@ -187,6 +187,20 @@ impl Size {
     }
 }
 
+impl<T: Read<U>, U> Read<U> for Box<T> {
+    #[inline]
+    fn read<V: crate::tape::Read>(tape: &mut V, base: u64, parameter: U) -> Result<Self> {
+        T::read(tape, base, parameter).map(Box::new)
+    }
+}
+
+impl<T: Write<U> + ?Sized, U> Write<U> for Box<T> {
+    #[inline]
+    fn write(&self, graph: &mut Graph, parameter: U) -> Result<()> {
+        (**self).write(graph, parameter)
+    }
+}
+
 impl<T: Write<U>, U: Clone> Write<U> for [T] {
     fn write(&self, graph: &mut Graph, parameter: U) -> Result<()> {
         for value in self.iter() {
