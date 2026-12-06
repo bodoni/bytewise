@@ -406,19 +406,21 @@ macro_rules! raise {
 /// A table is defined, read, and written by default; `@read` limits it to being defined and read,
 /// and `@define` to being defined. Fields are read and written in order. A field annotated with
 /// `#[count(count)]` is an array whose length is given by the field `count`, which is written as
-/// the length of the array. A field followed by `= value` is a constant checked when read. A field
-/// annotated with `#[given(|this| parameter)]` is read and written given a parameter, computed from
-/// the table read so far or being written. A field annotated with `#[if(|this| condition)]` is read
-/// and written only if the condition holds and takes its default value otherwise, where the
-/// condition is evaluated on the table read so far or being written; a field takes at most one of
-/// `given` and `if`, and the annotations go in the order `count`, `given`, and `if`. A table
-/// annotated with `#[given(name: Type)]`, which is to come before its other attributes, is itself
-/// read and written given a parameter, which its fields can refer to by the name. A field followed
-/// by a closure is read via the closure, which receives the table read so far, the tape, and
-/// optionally the base, and is written as it is, so tables whose closures do not mirror writing are
-/// to be marked `@read`. Likewise, offsets stored as integers rather than via the types in `offset`
-/// are written as they are, which leaves them stale once the layout changes, so tables with such
-/// fields are to be marked `@read` too.
+/// the length of the array, and `#[count(count - 1)]` is one whose length is less than the count
+/// by the given number, which is written as the length of the array plus the number. A field
+/// followed by `= value` is a constant checked when read. A field annotated with `#[given(|this|
+/// parameter)]` is read and written given a parameter, computed from the table read so far or
+/// being written. A field annotated with `#[if(|this| condition)]` is read and written only if the
+/// condition holds and takes its default value otherwise, where the condition is evaluated on the
+/// table read so far or being written; a field takes at most one of `given` and `if`, and the
+/// annotations go in the order `count`, `given`, and `if`. A table annotated with `#[given(name:
+/// Type)]`, which is to come before its other attributes, is itself read and written given a
+/// parameter, which its fields can refer to by the name. A field followed by a closure is read via
+/// the closure, which receives the table read so far, the tape, and optionally the base, and is
+/// written as it is, so tables whose closures do not mirror writing are to be marked `@read`.
+/// Likewise, offsets stored as integers rather than via the types in `offset` are written as they
+/// are, which leaves them stale once the layout changes, so tables with such fields are to be
+/// marked `@read` too.
 #[macro_export]
 macro_rules! table {
     (
@@ -468,7 +470,7 @@ macro_rules! table {
 
     (@internal @parse [$($mode:ident)*] $parameter:tt $attributes:tt $visibility:tt $name:ident {
         $(
-            $(#[count($count:ident)])?
+            $(#[count($count:ident $(- $difference:literal)?)])?
             $(#[given(|$given:tt| $argument:expr)])?
             $(#[if(|$binding:tt| $condition:expr)])?
             $field:ident: $type:ty $(|$($closure:tt),+| $body:block)? $(= $value:expr)?
@@ -478,7 +480,7 @@ macro_rules! table {
             @internal @emit [$($mode)*] [
                 $parameter $attributes $visibility $name {
                     $(
-                        $field ($type) [$($count)?] [$($value)?]
+                        $field ($type) [$($count $(- $difference)?)?] [$($value)?]
                         [$(given |$given| $argument)? $(if |$binding| $condition)?]
                         $(|$($closure),+| $body)?,
                     )*
@@ -494,7 +496,7 @@ macro_rules! table {
 
     (@internal @define [$parameter:tt [$(#[$attribute:meta])*] [$visibility:vis] $name:ident {
         $(
-            $field:ident ($type:ty) [$($count:tt)?] [$($value:tt)?] [$($annotation:tt)*]
+            $field:ident ($type:ty) [$($count:tt)*] [$($value:tt)?] [$($annotation:tt)*]
             $(|$($closure:tt),+| $body:block)?,
         )*
     }]) => (
@@ -546,7 +548,7 @@ macro_rules! table {
     );
     (@internal @read @fields $name:ident, $tape:ident, $base:ident {
         $(
-            $field:ident ($type:ty) [$($count:ident)?] [$($value:expr)?]
+            $field:ident ($type:ty) [$($count:ident $(- $difference:literal)?)?] [$($value:expr)?]
             [$($keyword:ident |$binding:tt| $expression:tt)?] $(|$($closure:tt),+| $body:block)?,
         )*
     }) => ({
@@ -554,14 +556,14 @@ macro_rules! table {
         $(
             table.$field = $crate::table!(
                 @internal @read @field $name, table.$field, $tape, $base
-                [$type] [$($count)?] [$($value)?] [$($keyword |$binding| $expression)?]
+                [$type] [$($count $(- $difference)?)?] [$($value)?] [$($keyword |$binding| $expression)?]
                 $(|$($closure),+| $body)?
             );
         )*
         Ok(table)
     });
     (@internal @read @field $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
-     [$type:ty] [$($count:ident)?] [$($value:expr)?] [if |$binding:tt| $condition:tt]
+     [$type:ty] [$($count:ident $(- $difference:literal)?)?] [$($value:expr)?] [if |$binding:tt| $condition:tt]
      $(|$($closure:tt),+| $body:block)?) => ({
         let condition = {
             let $binding = &$this;
@@ -570,7 +572,7 @@ macro_rules! table {
         if condition {
             $crate::table!(
                 @internal @read @field $name, $this.$field, $tape, $base
-                [$type] [$($count)?] [$($value)?] [] $(|$($closure),+| $body)?
+                [$type] [$($count $(- $difference)?)?] [$($value)?] [] $(|$($closure),+| $body)?
             )
         } else {
             Default::default()
@@ -586,9 +588,12 @@ macro_rules! table {
         $crate::graph::Read::read($tape, $base, $argument)?
     });
     (@internal @read @field $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
-     [$type:ty] [$count:ident] [] [$(given |$given:tt| $argument:tt)?]) => ({
-        let count = match usize::try_from($this.$count) {
-            Ok(count) => count,
+     [$type:ty] [$count:ident $(- $difference:literal)?] []
+     [$(given |$given:tt| $argument:tt)?]) => ({
+        let difference: usize = $crate::table!(@internal @difference $($difference)?);
+        let count = usize::try_from($this.$count).ok();
+        let count = match count.and_then(|count| count.checked_sub(difference)) {
+            Some(count) => count,
             _ => $crate::raise!(
                 concat!(
                     "found a malformed field ",
@@ -690,12 +695,16 @@ macro_rules! table {
     );
     (@internal @write @fields $name:ident, $this:ident, $graph:ident {
         $(
-            $field:ident ($type:ty) [$($count:ident)?] [$($value:tt)?]
+            $field:ident ($type:ty) [$($count:ident $(- $difference:literal)?)?] [$($value:tt)?]
             [$($keyword:ident |$binding:tt| $expression:tt)?] $(|$($closure:tt),+| $body:block)?,
         )*
     }) => ({
         $(let $field = &$this.$field;)*
-        $($crate::table!(@internal @write @count $name, $field [$($count)?]);)*
+        $(
+            $crate::table!(
+                @internal @write @count $name, $field [$($count $(- $difference)?)?]
+            );
+        )*
         $(
             $crate::table!(
                 @internal @write @field $this, $graph, $field [$($keyword |$binding| $expression)?]
@@ -718,15 +727,20 @@ macro_rules! table {
             $crate::graph::Write::write($field, $graph, ())?;
         }
     });
+    (@internal @difference) => (0);
+    (@internal @difference $difference:literal) => ($difference);
     (@internal @write @count $name:ident, $field:ident []) => ();
-    (@internal @write @count $name:ident, $field:ident [$count:ident]) => (
+    (@internal @write @count $name:ident, $field:ident
+     [$count:ident $(- $difference:literal)?]) => (
         let $count = &{
             #[inline]
             fn convert<T: TryFrom<usize>>(_: &T, value: usize) -> Option<T> {
                 T::try_from(value).ok()
             }
 
-            match convert($count, $field.len()) {
+            let difference: usize = $crate::table!(@internal @difference $($difference)?);
+            let length = $field.len().checked_add(difference);
+            match length.and_then(|length| convert($count, length)) {
                 Some(value) => value,
                 _ => $crate::raise!(
                     concat!(

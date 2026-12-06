@@ -110,6 +110,14 @@ table! {
 }
 
 table! {
+    pub struct Sequence {
+        count: u8,
+        #[count(count - 1)]
+        values: Vec<u8>,
+    }
+}
+
+table! {
     #[given(flags: u8)]
     pub struct Set {
         count: u16,
@@ -179,6 +187,18 @@ fn count() {
     let table = Small {
         count: 0,
         values: vec![0; 256],
+    };
+    assert!(table.to_bytes().is_err());
+
+    let table = ok!(Sequence::read(&mut Cursor::new(vec![3, 1, 2])));
+    assert_eq!(table.values, [1, 2]);
+    assert_eq!(ok!(table.to_bytes()), [3, 1, 2]);
+    let table = ok!(Sequence::read(&mut Cursor::new(vec![1])));
+    assert!(table.values.is_empty());
+    assert!(Sequence::read(&mut Cursor::new(vec![0])).is_err());
+    let table = Sequence {
+        count: 0,
+        values: vec![0; 255],
     };
     assert!(table.to_bytes().is_err());
 }
