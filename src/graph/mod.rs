@@ -178,7 +178,7 @@ impl Graph {
 
 impl Size {
     #[inline]
-    fn count(&self) -> usize {
+    pub(crate) fn count(&self) -> usize {
         match self {
             Self::Two => 2,
             Self::Three => 3,

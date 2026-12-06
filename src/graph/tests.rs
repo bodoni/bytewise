@@ -1,6 +1,7 @@
 use std::io::Cursor;
 
 use super::{Graph, Read, Size};
+use crate::error::Overflow;
 
 macro_rules! ok(($result:expr) => ($result.unwrap()));
 
@@ -69,7 +70,16 @@ fn overflow() {
     ok!(graph.give(&vec![0u8; 0xffff][..]));
     ok!(graph.link(Size::Two, child));
     let root = ok!(graph.close());
-    assert!(graph.build(root).is_err());
+    let error = graph.build(root).unwrap_err();
+    assert_eq!(Overflow::find(&error), Some(&Overflow { size: Size::Two }));
+    assert_eq!(
+        error.to_string(),
+        "found an offset that does not fit into 2 bytes",
+    );
+    let error: crate::Result<()> = crate::error!(@context error, "found a malformed table");
+    let error = error.unwrap_err();
+    assert_eq!(Overflow::find(&error), Some(&Overflow { size: Size::Two }));
+    assert!(Overflow::find(&std::io::Error::other("found a malformed table")).is_none());
 
     let mut graph = Graph::default();
     graph.open();

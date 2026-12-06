@@ -56,10 +56,7 @@ impl Layout {
         let Link { size, target, .. } = self.objects[object].links[link];
         let mut target = target.0;
         if self.attached[target] == Some(object) {
-            raise!(
-                "found an offset that does not fit into {} bytes",
-                size.count(),
-            );
+            return Err(crate::Error::other(crate::error::Overflow { size }));
         }
         let reachable = self.reachable();
         let shared = self.attached[target].is_some()
