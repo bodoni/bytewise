@@ -1,39 +1,30 @@
 //! Types that can be read and written given a parameter.
+//!
+//! The parameter conveys the context a value depends on, such as flags or a count held elsewhere.
 
 use crate::Result;
 
 /// A type that can be read given a parameter.
-pub trait Read<'l>: Sized {
-    /// The parameter type.
-    type Parameter;
-
-    /// Read a value.
-    fn read<T: crate::tape::Read>(_: &mut T, _: Self::Parameter) -> Result<Self>;
+pub trait Read<T>: Sized {
+    /// Read a value given the parameter.
+    fn read<U: crate::tape::Read>(tape: &mut U, parameter: T) -> Result<Self>;
 }
 
 /// A type that can be written given a parameter.
-pub trait Write<'l> {
-    /// The parameter type.
-    type Parameter;
+pub trait Write<T> {
+    /// Write the value given the parameter.
+    fn write<U: crate::tape::Write>(&self, tape: &mut U, parameter: T) -> Result<()>;
 
-    /// Write the value.
-    fn write<T: crate::tape::Write>(&self, _: &mut T, _: Self::Parameter) -> Result<()>;
-
-    /// Write the value into a vector.
-    fn to_bytes(&self, parameter: Self::Parameter) -> Result<Vec<u8>> {
+    /// Write the value into a vector given the parameter.
+    fn to_bytes(&self, parameter: T) -> Result<Vec<u8>> {
         let mut cursor = std::io::Cursor::new(vec![]);
         self.write(&mut cursor, parameter)?;
         Ok(cursor.into_inner())
     }
 }
 
-impl<V> Read<'static> for Vec<V>
-where
-    V: crate::value::Read,
-{
-    type Parameter = usize;
-
-    fn read<T: crate::tape::Read>(tape: &mut T, count: usize) -> Result<Self> {
+impl<T: crate::value::Read> Read<usize> for Vec<T> {
+    fn read<U: crate::tape::Read>(tape: &mut U, count: usize) -> Result<Self> {
         let mut values = Vec::with_capacity(count);
         for _ in 0..count {
             values.push(crate::value::Read::read(tape)?);
@@ -44,22 +35,28 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::Write;
+    use std::io::Cursor;
+
+    use super::{Read, Write};
     use crate::Result;
 
     macro_rules! ok(($result:expr) => ($result.unwrap()));
 
     struct Repeat(u8);
 
-    impl Write<'static> for Repeat {
-        type Parameter = usize;
-
+    impl Write<usize> for Repeat {
         fn write<T: crate::tape::Write>(&self, tape: &mut T, count: usize) -> Result<()> {
             for _ in 0..count {
                 tape.give(&self.0)?;
             }
             Ok(())
         }
+    }
+
+    #[test]
+    fn read() {
+        let values: Vec<u8> = ok!(Read::read(&mut Cursor::new(vec![1, 2, 3]), 2));
+        assert_eq!(values, [1, 2]);
     }
 
     #[test]

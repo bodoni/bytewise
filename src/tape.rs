@@ -23,14 +23,9 @@ pub trait Read: std::io::Read + std::io::Seek + Sized {
 
     /// Read a value given a parameter at an offset from a position.
     #[inline]
-    fn jump_take_given<'l, T, U>(
-        &mut self,
-        position: u64,
-        offset: U,
-        parameter: T::Parameter,
-    ) -> Result<T>
+    fn jump_take_given<T, U, V>(&mut self, position: u64, offset: U, parameter: V) -> Result<T>
     where
-        T: crate::walue::Read<'l>,
+        T: crate::walue::Read<V>,
         U: TryInto<u64>,
     {
         self.jump(add(position, offset)?)?;
@@ -91,7 +86,7 @@ pub trait Read: std::io::Read + std::io::Seek + Sized {
 
     /// Read a value given a parameter.
     #[inline]
-    fn take_given<'l, T: crate::walue::Read<'l>>(&mut self, parameter: T::Parameter) -> Result<T> {
+    fn take_given<T: crate::walue::Read<U>, U>(&mut self, parameter: U) -> Result<T> {
         crate::walue::Read::read(self, parameter)
     }
 }
@@ -102,6 +97,15 @@ pub trait Write: std::io::Write + Sized {
     #[inline]
     fn give<T: crate::value::Write + ?Sized>(&mut self, value: &T) -> Result<()> {
         crate::value::Write::write(value, self)
+    }
+
+    /// Write a value given a parameter.
+    #[inline]
+    fn give_given<T, U>(&mut self, value: &T, parameter: U) -> Result<()>
+    where
+        T: crate::walue::Write<U> + ?Sized,
+    {
+        crate::walue::Write::write(value, self, parameter)
     }
 
     /// Write bytes.

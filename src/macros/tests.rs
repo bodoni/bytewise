@@ -162,10 +162,10 @@ fn condition() {
     };
     assert_eq!(ok!(table.to_bytes()), [0, 1, 7]);
 
-    let table: Conditional = ok!(crate::graph::Read::read(&mut Cursor::new(vec![0, 2]), 0, 2));
+    let table: Conditional = ok!(Cursor::new(vec![0, 2]).take_given(2));
     assert_eq!((table.first, table.second), (0, 2));
-    assert_eq!(ok!(crate::graph::Write::to_bytes(&table, 2)), [0, 2]);
-    assert_eq!(ok!(crate::graph::Write::to_bytes(&table, 3)), [0, 0, 0, 2]);
+    assert_eq!(ok!(crate::walue::Write::to_bytes(&table, 2)), [0, 2]);
+    assert_eq!(ok!(crate::walue::Write::to_bytes(&table, 3)), [0, 0, 0, 2]);
     assert_eq!(ok!(crate::graph::Write::to_bytes(&table, 0)), []);
 }
 

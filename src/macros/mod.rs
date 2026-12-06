@@ -532,6 +532,17 @@ macro_rules! table {
                 $crate::table!(@internal @read @fields $name, tape, base { $($fields)* })
             }
         }
+
+        impl $crate::walue::Read<$parameter_type> for $name {
+            #[inline]
+            fn read<T: $crate::tape::Read>(
+                tape: &mut T,
+                $parameter: $parameter_type,
+            ) -> $crate::Result<Self> {
+                let base = tape.position()?;
+                $crate::graph::Read::read(tape, base, $parameter)
+            }
+        }
     );
     (@internal @read @fields $name:ident, $tape:ident, $base:ident {
         $(
@@ -663,6 +674,17 @@ macro_rules! table {
                 $parameter: $parameter_type,
             ) -> $crate::Result<()> {
                 $crate::table!(@internal @write @fields $name, self, graph { $($fields)* })
+            }
+        }
+
+        impl $crate::walue::Write<$parameter_type> for $name {
+            #[inline]
+            fn write<T: $crate::tape::Write>(
+                &self,
+                tape: &mut T,
+                $parameter: $parameter_type,
+            ) -> $crate::Result<()> {
+                tape.give_bytes(&$crate::graph::Write::to_bytes(self, $parameter)?)
             }
         }
     );
