@@ -207,10 +207,10 @@ macro_rules! dereference {
             }
         }
     });
-    (@immutable $name:ident<$life:tt>::$field:tt => $target:ty) => (dereference! {
+    (@immutable $name:ident<$lifetime:tt>::$field:tt => $target:ty) => (dereference! {
         @itemize
 
-        impl<$life> std::ops::Deref for $name<$life> {
+        impl<$lifetime> std::ops::Deref for $name<$lifetime> {
             type Target = $target;
 
             #[inline]
@@ -238,10 +238,10 @@ macro_rules! dereference {
             }
         }
     });
-    ($name:ident<$life:tt>::$field:tt => $target:ty) => (dereference! {
+    ($name:ident<$lifetime:tt>::$field:tt => $target:ty) => (dereference! {
         @itemize
 
-        impl<$life> std::ops::Deref for $name<$life> {
+        impl<$lifetime> std::ops::Deref for $name<$lifetime> {
             type Target = $target;
 
             #[inline]
@@ -250,7 +250,7 @@ macro_rules! dereference {
             }
         }
 
-        impl<$life> std::ops::DerefMut for $name<$life> {
+        impl<$lifetime> std::ops::DerefMut for $name<$lifetime> {
             #[inline]
             fn deref_mut(&mut self) -> &mut Self::Target {
                 &mut self.$field
@@ -395,7 +395,7 @@ macro_rules! graph {
     );
 }
 
-/// Raise an exception.
+/// Raise an error.
 #[macro_export]
 macro_rules! raise {
     ($($argument:tt)*) => ($crate::error!($($argument)*)?);
@@ -403,24 +403,28 @@ macro_rules! raise {
 
 /// Implement a table.
 ///
-/// A table is defined, read, and written by default; `@read` limits it to being defined and read,
-/// and `@define` to being defined. Fields are read and written in order. A field annotated with
-/// `#[count(count)]` is an array whose length is given by the field `count`, which is written as
-/// the length of the array, and `#[count(count - 1)]` is one whose length is less than the count
-/// by the given number, which is written as the length of the array plus the number. A field
-/// followed by `= value` is a constant checked when read. A field annotated with `#[given(|this|
-/// parameter)]` is read and written given a parameter, computed from the table read so far or
-/// being written. A field annotated with `#[if(|this| condition)]` is read and written only if the
-/// condition holds and takes its default value otherwise, where the condition is evaluated on the
-/// table read so far or being written; a field takes at most one of `given` and `if`, and the
-/// annotations go in the order `count`, `given`, and `if`. A table annotated with `#[given(name:
-/// Type)]`, which is to come before its other attributes, is itself read and written given a
-/// parameter, which its fields can refer to by the name. A field followed by a closure is read via
-/// the closure, which receives the table read so far, the tape, and optionally the base, and is
-/// written as it is, so tables whose closures do not mirror writing are to be marked `@read`.
-/// Likewise, offsets stored as integers rather than via the types in `offset` are written as they
-/// are, which leaves them stale once the layout changes, so tables with such fields are to be
-/// marked `@read` too.
+/// A table is defined, read, and written; `@read` limits it to being defined and read, and
+/// `@define` to being defined. Fields are read and written in order and can be annotated as
+/// follows, in this order:
+///
+/// * `#[count(record_count)]` makes a field an array whose length is given by the field
+///   `record_count`, which is written as the length of the array, and `#[count(record_count - 1)]`
+///   makes the length smaller than the count by the given number;
+/// * `#[given(|this| parameter)]` reads and writes a field given a parameter computed from the
+///   table read so far or being written; and
+/// * `#[if(|this| condition)]` reads and writes a field only if the condition holds on the table,
+///   leaving the default value otherwise.
+///
+/// A field takes at most one of `given` and `if`. A field followed by `= value` is a constant
+/// checked when read.
+///
+/// A table annotated with `#[given(name: Type)]`, placed before its other attributes, is read and
+/// written given a parameter, which its fields can refer to by the name.
+///
+/// A field followed by a closure is read via the closure, which receives the table, the tape, and
+/// optionally the base, and is written as it is. Tables whose closures do not mirror writing are
+/// hence to be marked `@read`, and so are tables holding offsets as integers rather than via the
+/// types in `offset`, as such offsets go stale once the layout changes.
 #[macro_export]
 macro_rules! table {
     (
@@ -556,14 +560,16 @@ macro_rules! table {
         $(
             table.$field = $crate::table!(
                 @internal @read @field $name, table.$field, $tape, $base
-                [$type] [$($count $(- $difference)?)?] [$($value)?] [$($keyword |$binding| $expression)?]
+                [$type] [$($count $(- $difference)?)?] [$($value)?]
+                [$($keyword |$binding| $expression)?]
                 $(|$($closure),+| $body)?
             );
         )*
         Ok(table)
     });
     (@internal @read @field $name:ident, $this:ident . $field:ident, $tape:ident, $base:ident
-     [$type:ty] [$($count:ident $(- $difference:literal)?)?] [$($value:expr)?] [if |$binding:tt| $condition:tt]
+     [$type:ty] [$($count:ident $(- $difference:literal)?)?] [$($value:expr)?]
+     [if |$binding:tt| $condition:tt]
      $(|$($closure:tt),+| $body:block)?) => ({
         let condition = {
             let $binding = &$this;
@@ -727,8 +733,6 @@ macro_rules! table {
             $crate::graph::Write::write($field, $graph, ())?;
         }
     });
-    (@internal @difference) => (0);
-    (@internal @difference $difference:literal) => ($difference);
     (@internal @write @count $name:ident, $field:ident []) => ();
     (@internal @write @count $name:ident, $field:ident
      [$count:ident $(- $difference:literal)?]) => (
@@ -751,6 +755,8 @@ macro_rules! table {
             }
         };
     );
+    (@internal @difference) => (0);
+    (@internal @difference $difference:literal) => ($difference);
 }
 
 #[cfg(test)]

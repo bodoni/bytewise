@@ -1,11 +1,11 @@
-use super::{Index, Link, Object};
-use crate::Result;
-
 #[cfg(test)]
 mod tests;
 
-// Objects to be placed, where an object attached to another is placed right after it, together
-// with the other objects attached to the latter, in the order of attachment.
+use super::{Index, Link, Object};
+use crate::Result;
+
+// Objects to be placed, where the objects attached to an object follow it in the order of
+// attachment.
 #[derive(Debug)]
 pub struct Layout {
     pub objects: Vec<Object>,
@@ -49,9 +49,8 @@ impl Layout {
         })
     }
 
-    // Attach the target of a link to the object holding the link. The target is copied first if
-    // it is attached to another object or other objects refer to it, and the copy takes its place
-    // in all the links of the object.
+    // Attach the target of a link to the object holding it. A target that is attached elsewhere or
+    // shared is copied first, and the copy replaces it in the links of the object.
     pub fn attach(&mut self, object: usize, link: usize) -> Result<()> {
         let Link { size, target, .. } = self.objects[object].links[link];
         let mut target = target.0;
@@ -116,8 +115,8 @@ impl Layout {
     }
 }
 
-// Return the offset of a link if it fits, which requires the target to be placed after the
-// object holding the link and within the reach of the offset.
+// Return the offset of a link if the target is placed after the object holding the link and
+// within reach.
 fn offset(positions: &[Option<usize>], object: usize, link: &Link) -> Option<u64> {
     let offset = positions[link.target.0]?.checked_sub(positions[object]?)? as u64;
     if offset >> (8 * link.size.count()) > 0 {

@@ -1,18 +1,16 @@
+#[cfg(test)]
+mod tests;
+
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use super::Size;
 use super::layout::Layout;
 
-#[cfg(test)]
-mod tests;
-
-// Return the indices of the objects reachable from the root in the order of placement. Objects
-// are placed in blocks, each being an object not attached to any other followed by the objects
-// attached to it, recursively. A block is placed once all the objects outside it referring to it
-// are, and among those that can be placed, the one closest to the root is placed first, with ties
-// broken by the order of closing. This is Kahn's algorithm for topological sorting with a priority
-// queue in place of a plain one.
+// Return the objects reachable from the root in the order of placement. Objects are placed in
+// blocks, each being an object not attached to any other followed by the objects attached to it,
+// recursively. A block is placed once all the blocks referring to it are, closest to the root
+// first, with ties broken by the order of closing. This is Kahn's algorithm with a priority queue.
 pub fn order(layout: &Layout) -> Vec<usize> {
     let heads = heads(layout);
     let members = members(layout);
@@ -47,7 +45,7 @@ fn expand(layout: &Layout, index: usize, members: &mut Vec<usize>) {
     }
 }
 
-// Return the object starting the block of each object.
+// Return the head of the block of each object.
 fn heads(layout: &Layout) -> Vec<usize> {
     (0..layout.objects.len())
         .map(|mut index| {
@@ -59,10 +57,9 @@ fn heads(layout: &Layout) -> Vec<usize> {
         .collect()
 }
 
-// Return the distances of the blocks from the root, indexed by the objects starting them, which
-// are the smallest sums of the sizes of the blocks and the penalties of the offsets along the
-// paths from the root, with the maximum for the blocks that are not reachable. The distances are
-// computed via Dijkstra's algorithm.
+// Return the distances of the blocks from the root via Dijkstra's algorithm, indexed by their
+// heads. A distance is the sum of the sizes of the blocks and the penalties of the offsets along
+// the shortest path, or the maximum if there is no path.
 fn measure(layout: &Layout, heads: &[usize], members: &[Vec<usize>]) -> Vec<u64> {
     let sizes = members
         .iter()
@@ -97,8 +94,7 @@ fn measure(layout: &Layout, heads: &[usize], members: &[Vec<usize>]) -> Vec<u64>
     distances
 }
 
-// Return the objects of the block started by each object, which is empty for the objects attached
-// to others.
+// Return the objects of the block started by each object, or nothing if the object is attached.
 fn members(layout: &Layout) -> Vec<Vec<usize>> {
     (0..layout.objects.len())
         .map(|index| {
@@ -111,9 +107,8 @@ fn members(layout: &Layout) -> Vec<Vec<usize>> {
         .collect()
 }
 
-// Return the distance added when following an offset of a size, which is the reach of the
-// narrower offsets, so that objects behind wider offsets are placed after those behind
-// narrower ones whenever the latter fit.
+// Return the distance added by an offset, which is the reach of the narrower offsets, so that
+// objects behind wider offsets are placed after those behind narrower ones.
 #[inline]
 fn penalty(size: Size) -> u64 {
     match size {

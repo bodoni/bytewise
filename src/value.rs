@@ -89,8 +89,8 @@ implement!(u8, 1);
 implement!(i16, 2);
 implement!(u16, 2);
 implement!(i32, 4);
-implement!(i64, 8);
 implement!(u32, 4);
+implement!(i64, 8);
 implement!([i8; 4]);
 implement!([u8; 3]);
 implement!([u8; 4]);
@@ -103,17 +103,17 @@ macro_rules! implement {
             $($type: Read,)*
         {
             #[inline]
-            fn read<T: crate::tape::Read>(tape: &mut T) -> Result<Self> {
+            fn read<V: crate::tape::Read>(tape: &mut V) -> Result<Self> {
                 Ok(($(tape.take::<$type>()?),*))
             }
         }
     };
 }
 
-implement!(U, V);
+implement!(T, U);
 
-impl<U: Write> Write for [U] {
-    fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
+impl<T: Write> Write for [T] {
+    fn write<U: crate::tape::Write>(&self, tape: &mut U) -> Result<()> {
         for value in self.iter() {
             tape.give(value)?;
         }

@@ -99,6 +99,12 @@ pub trait Write: std::io::Write + Sized {
         crate::value::Write::write(value, self)
     }
 
+    /// Write bytes.
+    #[inline]
+    fn give_bytes(&mut self, value: &[u8]) -> Result<()> {
+        self.write_all(value)
+    }
+
     /// Write a value given a parameter.
     #[inline]
     fn give_given<T, U>(&mut self, value: &T, parameter: U) -> Result<()>
@@ -107,19 +113,13 @@ pub trait Write: std::io::Write + Sized {
     {
         crate::walue::Write::write(value, self, parameter)
     }
-
-    /// Write bytes.
-    #[inline]
-    fn give_bytes(&mut self, value: &[u8]) -> Result<()> {
-        self.write_all(value)
-    }
 }
 
 impl<T: std::io::Read + std::io::Seek> Read for T {}
 
 impl<T: std::io::Write> Write for T {}
 
-// Return a position shifted by an offset, failing if the offset is negative or too large.
+// Shift a position by an offset, failing if the offset is negative or too large.
 fn add<T: TryInto<u64>>(position: u64, offset: T) -> Result<u64> {
     match offset
         .try_into()

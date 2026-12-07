@@ -46,10 +46,10 @@ flags!(@read @lenient pub struct LenientFlags(u8));
 table! {
     @read
     pub struct Closures {
-        count: u16,
+        value_count: u16,
 
         values: Vec<u8> |this, tape| {
-            tape.take_given(this.count as usize)
+            tape.take_given(this.value_count as usize)
         },
 
         base: u64 |_, _, base| {
@@ -71,8 +71,8 @@ table! {
 table! {
     pub struct Given {
         flags: u8,
-        count: u16,
-        #[count(count)]
+        set_count: u16,
+        #[count(set_count)]
         #[given(|this| this.flags)]
         sets: Vec<Offset16<Set>>,
     }
@@ -86,10 +86,19 @@ table! {
 }
 
 table! {
+    pub struct Kinds {
+        open: Open,
+        closed: Closed,
+        named: Named,
+        flags: Flags,
+    }
+}
+
+table! {
     pub struct List {
         version: u16 = 1,
-        count: u16,
-        #[count(count)]
+        header_count: u16,
+        #[count(header_count)]
         headers: Vec<Header>,
     }
 }
@@ -101,18 +110,9 @@ table! {
 }
 
 table! {
-    pub struct Kinds {
-        open: Open,
-        closed: Closed,
-        named: Named,
-        flags: Flags,
-    }
-}
-
-table! {
     pub struct Sequence {
-        count: u8,
-        #[count(count - 1)]
+        value_count: u8,
+        #[count(value_count - 1)]
         values: Vec<u8>,
     }
 }
@@ -120,10 +120,18 @@ table! {
 table! {
     #[given(flags: u8)]
     pub struct Set {
-        count: u16,
-        #[count(count)]
+        value_count: u16,
+        #[count(value_count)]
         #[given(|_| flags)]
         values: Vec<Value>,
+    }
+}
+
+table! {
+    pub struct Small {
+        value_count: u8,
+        #[count(value_count)]
+        values: Vec<u8>,
     }
 }
 
@@ -136,16 +144,27 @@ table! {
     }
 }
 
-table! {
-    pub struct Small {
-        count: u8,
-        #[count(count)]
-        values: Vec<u8>,
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Value(Option<u16>);
+
+impl crate::graph::Read<u8> for Value {
+    fn read<T: crate::tape::Read>(tape: &mut T, _: u64, flags: u8) -> crate::Result<Self> {
+        Ok(Self(if flags & 1 > 0 {
+            Some(tape.take()?)
+        } else {
+            None
+        }))
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Value(Option<u16>);
+impl crate::graph::Write<u8> for Value {
+    fn write(&self, graph: &mut crate::graph::Graph, flags: u8) -> crate::Result<()> {
+        if flags & 1 > 0 {
+            graph.give(&self.0.unwrap_or(0))?;
+        }
+        Ok(())
+    }
+}
 
 #[test]
 fn closures() {
@@ -180,12 +199,12 @@ fn condition() {
 #[test]
 fn count() {
     let table = Small {
-        count: 0,
+        value_count: 0,
         values: vec![1, 2],
     };
     assert_eq!(ok!(table.to_bytes()), [2, 1, 2]);
     let table = Small {
-        count: 0,
+        value_count: 0,
         values: vec![0; 256],
     };
     assert!(table.to_bytes().is_err());
@@ -197,7 +216,7 @@ fn count() {
     assert!(table.values.is_empty());
     assert!(Sequence::read(&mut Cursor::new(vec![0])).is_err());
     let table = Sequence {
-        count: 0,
+        value_count: 0,
         values: vec![0; 255],
     };
     assert!(table.to_bytes().is_err());
@@ -232,12 +251,12 @@ fn error() {
 #[test]
 fn given() {
     let set = Offset16(Set {
-        count: 0,
+        value_count: 0,
         values: vec![Value(Some(7))],
     });
     let table = Given {
         flags: 1,
-        count: 0,
+        set_count: 0,
         sets: vec![set.clone(), set],
     };
     let bytes = ok!(table.to_bytes());
@@ -247,9 +266,9 @@ fn given() {
 
     let table = Given {
         flags: 0,
-        count: 0,
+        set_count: 0,
         sets: vec![Offset16(Set {
-            count: 0,
+            value_count: 0,
             values: vec![Value(None)],
         })],
     };
@@ -288,7 +307,7 @@ fn read() {
     ]);
     ok!(tape.take::<u8>());
     let table = ok!(List::read(&mut tape));
-    assert_eq!(table.count, 2);
+    assert_eq!(table.header_count, 2);
     assert_eq!(table.headers[0].tag, 7);
     assert_eq!(table.headers[0].record.value, 0x0102);
     assert_eq!(table.headers[1].tag, 8);
@@ -303,7 +322,7 @@ fn write() {
     let record = Offset16(Record { value: 0x0102 });
     let table = List {
         version: 1,
-        count: 0,
+        header_count: 0,
         headers: vec![
             Header {
                 tag: 7,
@@ -331,25 +350,6 @@ fn write() {
         ],
     );
     let table = ok!(List::read(&mut Cursor::new(bytes)));
-    assert_eq!(table.count, 3);
+    assert_eq!(table.header_count, 3);
     assert_eq!(table.headers[2].record.value, 0x0102);
-}
-
-impl crate::graph::Read<u8> for Value {
-    fn read<T: crate::tape::Read>(tape: &mut T, _: u64, flags: u8) -> crate::Result<Self> {
-        Ok(Self(if flags & 1 > 0 {
-            Some(tape.take()?)
-        } else {
-            None
-        }))
-    }
-}
-
-impl crate::graph::Write<u8> for Value {
-    fn write(&self, graph: &mut crate::graph::Graph, flags: u8) -> crate::Result<()> {
-        if flags & 1 > 0 {
-            graph.give(&self.0.unwrap_or(0))?;
-        }
-        Ok(())
-    }
 }

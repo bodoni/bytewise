@@ -8,8 +8,7 @@ pub type Result<T> = std::io::Result<T>;
 
 /// An error caused by another error.
 ///
-/// The error is displayed via its description, and the other error is available as its source. The
-/// alternate form, `{:#}`, displays the description followed by the other error in the same form.
+/// It is displayed as its description, or with `{:#}` as its description followed by its source.
 #[derive(Debug)]
 pub struct Context {
     /// The description of the error.
@@ -20,10 +19,9 @@ pub struct Context {
 
 /// An error due to an offset that does not fit.
 ///
-/// Building a graph fails with this error, wrapped into [`Error`], when an offset cannot
-/// reach its target even after the target has been attached to the object holding the offset,
-/// which callers can resolve by restructuring the graph, such as by turning lookups into extension
-/// lookups, and building it again.
+/// Building a graph fails with this error, wrapped into [`Error`], when an offset cannot reach its
+/// target. The graph can then be restructured, such as by turning lookups into extension lookups,
+/// and built again.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Overflow {
     /// The size of the offset.
@@ -50,8 +48,7 @@ impl std::error::Error for Context {
 impl Overflow {
     /// Return the overflow an error is due to if any.
     pub fn find(error: &Error) -> Option<&Self> {
-        // The source of an error wrapped into another is that of the wrapped error, and hence the
-        // wrapped error is reached via the wrapper instead.
+        // Descend via the wrapped errors, since the source of a wrapper skips the wrapped one.
         let mut error = inner(error);
         while let Some(value) = error {
             if let Some(value) = value.downcast_ref::<Self>() {

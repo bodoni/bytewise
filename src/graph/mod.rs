@@ -41,10 +41,8 @@ pub enum Size {
 
 /// A type that can be read as part of an object.
 ///
-/// The base is the position of the object, which the offsets of the value are relative to. Values
-/// held inline share the base of the object holding them, whereas values referred to via offsets
-/// are objects of their own. The parameter conveys the context the value depends on, such as flags
-/// held by the object holding it, and is `()` for values that depend on none.
+/// The base is the position of the object, which offsets are relative to. The parameter conveys
+/// the context the value depends on, such as flags held elsewhere, and is `()` if there is none.
 pub trait Read<T = ()>: Sized {
     /// Read a value given the base and the parameter.
     fn read<U: crate::tape::Read>(tape: &mut U, base: u64, parameter: T) -> Result<Self>;
@@ -52,14 +50,12 @@ pub trait Read<T = ()>: Sized {
 
 /// A type that can be written into a graph.
 ///
-/// The parameter conveys the context the value depends on, as with reading.
+/// The parameter is as with reading.
 pub trait Write<T = ()> {
-    /// Write the value into the current object, together with the objects it refers to, given
-    /// the parameter.
+    /// Write the value into the current object, together with the objects it refers to.
     fn write(&self, graph: &mut Graph, parameter: T) -> Result<()>;
 
-    /// Write the value, together with the objects it refers to, into a vector given the
-    /// parameter.
+    /// Write the value, together with the objects it refers to, into a vector.
     fn to_bytes(&self, parameter: T) -> Result<Vec<u8>> {
         let mut graph = Graph::default();
         graph.open();
@@ -155,8 +151,7 @@ impl Graph {
         if root.0 >= self.objects.len() {
             raise!("found no object to build a graph from");
         }
-        // Offsets that do not fit are dealt with one at a time by attaching their targets to the
-        // objects holding them, which brings them as close as possible.
+        // Attach the targets of offsets that do not fit to the objects holding them one at a time.
         let mut layout = Layout::new(self.objects, root);
         loop {
             let order = order::order(&layout);
@@ -223,8 +218,8 @@ graph! {
     i16,
     u16,
     i32,
-    i64,
     u32,
+    i64,
     crate::q16,
     crate::q32,
     crate::u24,
