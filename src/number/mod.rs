@@ -15,6 +15,15 @@ macro_rules! implement {
             }
         }
 
+        impl From<f32> for $name {
+            /// Round to the nearest representable number, saturating at the bounds.
+            #[inline]
+            fn from(number: f32) -> Self {
+                const SCALE: f32 = (1 << $fraction) as f32;
+                $name((number * SCALE).round() as $kind)
+            }
+        }
+
         impl crate::value::Read for $name {
             #[inline]
             fn read<T: crate::tape::Read>(tape: &mut T) -> crate::Result<Self> {
