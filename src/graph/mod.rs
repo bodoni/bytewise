@@ -151,15 +151,17 @@ impl Graph {
         if root.0 >= self.objects.len() {
             raise!("found no object to build a graph from");
         }
-        // Attach the targets of offsets that do not fit to the objects holding them one at a time.
+        // Attach the targets of the offsets that do not fit to the objects holding them, all at
+        // once, and repeat until all offsets fit, since the objects move as a result.
         let mut layout = Layout::new(self.objects, root);
         loop {
             let order = order::order(&layout);
             let positions = layout.place(&order);
-            match layout.overflow(&order, &positions) {
-                Some((object, link)) => layout.attach(object, link)?,
-                _ => return Ok(layout.write(&order, &positions)),
+            let links = layout.overflows(&order, &positions);
+            if links.is_empty() {
+                return Ok(layout.write(&order, &positions));
             }
+            layout.attach(&links)?;
         }
     }
 
